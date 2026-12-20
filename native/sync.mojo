@@ -9,8 +9,8 @@ struct SyncClient(Movable):
     var next_query_id: Int
     var next_request_id: Int
 
-    def __init__(out self, ip: String, port: Int, client_version: String = "1.17.0") raises:
-        self.ws = WebSocket(ip, port, "/api/" + client_version + "/sync")
+    def __init__(out self, host: String, port: Int, tls: Bool = False, client_version: String = "1.17.0") raises:
+        self.ws = WebSocket(host, port, "/api/" + client_version + "/sync", tls)
         self.query_version = 0
         self.next_query_id = 0
         self.next_request_id = 0

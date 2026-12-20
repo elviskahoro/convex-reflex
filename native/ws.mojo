@@ -1,5 +1,5 @@
 """RFC 6455 websocket client over a plain TCP socket (masked client frames, ping/pong, fragmentation)."""
-from net import connect_tcp, send_all, send_bytes, recv_exact, set_recv_timeout, close_fd
+from conn import Conn
 
 
 def base64(data: List[UInt8]) -> String:
@@ -20,21 +20,20 @@ def base64(data: List[UInt8]) -> String:
 
 
 struct WebSocket(Movable):
-    var fd: Int
+    var conn: Conn
     var seed: UInt64
 
-    def __init__(out self, ip: String, port: Int, path: String) raises:
-        self.fd = connect_tcp(ip, port)
-        self.seed = UInt64(0x9E3779B97F4A7C15) ^ UInt64(self.fd)
-        set_recv_timeout(self.fd, 15)
+    def __init__(out self, host: String, port: Int, path: String, tls: Bool = False) raises:
+        self.conn = Conn(host, port, tls)
+        self.seed = UInt64(0x9E3779B97F4A7C15) ^ UInt64(self.conn.fd)
         var key = List[UInt8]()
         for _ in range(16):
             key.append(UInt8(self._rand() & 0xFF))
-        var req = "GET " + path + " HTTP/1.1\r\nHost: " + ip + ":" + String(port) + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: " + base64(key) + "\r\nSec-WebSocket-Version: 13\r\n\r\n"
-        send_all(self.fd, req)
+        var req = "GET " + path + " HTTP/1.1\r\nHost: " + host + ":" + String(port) + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: " + base64(key) + "\r\nSec-WebSocket-Version: 13\r\n\r\n"
+        self.conn.send(List[UInt8](req.as_bytes()))
         var head = List[UInt8]()
         while True:  # read byte by byte so no frame bytes are consumed with the headers
-            head.append(recv_exact(self.fd, 1)[0])
+            head.append(self.conn.recv_exact(1)[0])
             var n = len(head)
             if n >= 4 and head[n - 4] == 13 and head[n - 3] == 10 and head[n - 2] == 13 and head[n - 1] == 10:
                 break
@@ -71,7 +70,7 @@ struct WebSocket(Movable):
             f.append(m)
         for i in range(n):
             f.append(payload[i] ^ mask[i % 4])
-        send_bytes(self.fd, f)
+        self.conn.send(f)
 
     def send_text(mut self, text: String) raises:
         var p = List[UInt8]()
@@ -83,19 +82,19 @@ struct WebSocket(Movable):
         """Next complete text message; answers pings, raises on close."""
         var msg = List[UInt8]()
         while True:
-            var h = recv_exact(self.fd, 2)
+            var h = self.conn.recv_exact(2)
             var fin = (h[0] & 0x80) != 0
             var opcode = Int(h[0] & 0x0F)
             var n = Int(h[1] & 0x7F)
             if n == 126:
-                var e = recv_exact(self.fd, 2)
+                var e = self.conn.recv_exact(2)
                 n = (Int(e[0]) << 8) | Int(e[1])
             elif n == 127:
-                var e = recv_exact(self.fd, 8)
+                var e = self.conn.recv_exact(8)
                 n = 0
                 for i in range(8):
                     n = (n << 8) | Int(e[i])
-            var payload = recv_exact(self.fd, n)
+            var payload = self.conn.recv_exact(n)
             if opcode == 9:
                 self._send_frame(10, payload)
             elif opcode == 8:
@@ -111,4 +110,4 @@ struct WebSocket(Movable):
             self._send_frame(8, List[UInt8]())
         except:
             pass
-        close_fd(self.fd)
+        self.conn.close()
