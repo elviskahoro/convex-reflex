@@ -8,6 +8,7 @@ from web.components.auth import routes as auth_routes
 from web.pages.account import AccountState, logged_out_page, page as account_page
 from web.pages.index import page
 from web.pages.index.page import IndexState
+from web.pages.server_live import ServerLiveState, page as server_live_page
 from web.sentry import (
     backend_exception_handler,
     head_components,
@@ -38,6 +39,12 @@ app.add_page(
     route="/account",
     title="Account",
     on_load=AccountState.load,
+)
+app.add_page(
+    component=server_live_page,
+    route="/server-live",
+    title="Server-subscribed tasks",
+    on_load=ServerLiveState.start,
 )
 app.add_page(component=logged_out_page, route="/logged-out", title="Signed out")
 

@@ -128,3 +128,6 @@ Sentry round 3: `/sentry-debug` errors (`CONVEX-REFLEX-3` was one) are now dropp
 
 ### 2026-12-20 (Mojo engine, #15)
 Wrote a Convex sync-protocol client in Mojo (`native/`): sockets, DNS, TLS via runtime-loaded OpenSSL, websocket framing, JSON codec, Connect/Authenticate/ModifyQuerySet/Mutation/Transition, plus a Python extension and asyncio wrapper. Verified against a real local backend (`scripts/native_sync.sh`) and live Convex Cloud. Cloud benchmark from one machine, p50: mutation 32 ms (Mojo) vs 46 ms (Node JS client). Bug found: a hardcoded session id made the server replay deduplicated mutations; now random per client.
+
+### 2026-12-20 (self-hosted Docker + deltas wired, #8/#13/#15)
+`scripts/native_docker.sh` (RWX sandbox, dockerd started on demand) brings up `deploy/docker-compose.native.yml` (image is `ghcr.io/convex/convex-backend`, the old `get-convex` path was wrong), deploys the real gated `convex/` functions with the admin key and drives them with the Mojo engine: anonymous add rejected, signed-in flow (admin key impersonating a user) passes including live watch, counts, clear_completed. New `/server-live` page subscribes from Python through the Mojo engine and pushes row-level deltas; verified in headless Chrome against Convex Cloud: one added task among 30 = 144 B vs 3,910 B.
