@@ -7,6 +7,3 @@
 [submodule "vendors/convex-rs"]
 	path = vendors/convex-rs
 	url = https://github.com/elviskahoro/convex-rs.git
-[submodule "vendors/convex-orm"]
-	path = vendors/convex-orm
-	url = https://github.com/elviskahoro/convex-orm.git
