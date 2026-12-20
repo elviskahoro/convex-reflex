@@ -25,3 +25,14 @@ export default function ConvexLive({ url, fn, args, onData }) {
   }, [url, fn, argsKey]); // onData is intentionally not a dependency: it is a fresh closure every render
   return null;
 }
+
+// Browser-direct writes: `window.convexCall(url, fn, args)` runs a Convex mutation from the tab (no Python hop).
+if (typeof window !== "undefined") {
+  window.convexCall = (url, fn, args) =>
+    clientFor(url)
+      .mutation(makeFunctionReference(fn), args ?? {})
+      .catch((error) => {
+        console.error("convex mutation failed", fn, error);
+        window.dispatchEvent(new CustomEvent("convex-error", { detail: String(error) }));
+      });
+}

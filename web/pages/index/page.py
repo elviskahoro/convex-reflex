@@ -13,7 +13,7 @@ from typing import Any
 import reflex as rx
 from reflex.experimental.client_state import ClientStateVar
 
-from web.components.convex_live import ConvexLive
+from web.components.convex_live import ConvexLive, convex_mutation
 from web.services import (
     is_configured,
     tasks_add,
@@ -86,7 +86,7 @@ def task_row(task: rx.Var) -> rx.Component:
     return rx.hstack(
         rx.checkbox(
             checked=task["is_completed"],
-            on_change=lambda _checked: IndexState.toggle_task(task["_id"]),
+            on_change=lambda _c: convex_mutation(IndexState.convex_url, "generated:toggle_task", id=task["_id"]),
             size="3",
         ),
         rx.text(
@@ -98,7 +98,7 @@ def task_row(task: rx.Var) -> rx.Component:
         ),
         rx.icon_button(
             rx.icon("trash-2", size=16),
-            on_click=IndexState.remove_task(task["_id"]),
+            on_click=convex_mutation(IndexState.convex_url, "generated:remove_task", id=task["_id"]),
             variant="ghost",
             color_scheme="red",
             size="2",
@@ -181,7 +181,7 @@ def page() -> rx.Component:
                     rx.button("Add", type="submit", size="3"),
                     width="100%",
                 ),
-                on_submit=IndexState.add_task,
+                on_submit=lambda form: convex_mutation(IndexState.convex_url, "generated:add_task", text=form.to(dict[str, str])["text"]),
                 reset_on_submit=True,
                 width="100%",
             ),
@@ -194,7 +194,7 @@ def page() -> rx.Component:
                 DONE.value > 0,
                 rx.button(
                     "Clear completed",
-                    on_click=IndexState.clear_completed,
+                    on_click=convex_mutation(IndexState.convex_url, "generated:clear_completed"),
                     variant="soft",
                     color_scheme="gray",
                     size="2",
