@@ -1,0 +1,79 @@
+"""Convex service layer: the single gateway between Reflex and data.
+
+All Reflex state events call these functions instead of touching a database or HTTP API directly.
+They are thin wrappers over convex-orm programs (`tasks_model.py`),
+compiled to Convex functions in `convex/generated.ts`. Live updates come from `Database.watch`, which shares one
+Convex subscription per distinct program+args across every session in the process and drops duplicate pushes.
+"""
+
+from __future__ import annotations
+
+import os
+from functools import lru_cache
+from pathlib import Path
+from typing import Any, AsyncIterator
+
+from dotenv import load_dotenv
+
+from web.convex_orm.runtime import Database
+
+from web.tasks_model import (
+    add_task,
+    clear_completed,
+    list_tasks,
+    remove_task,
+    toggle_task,
+)
+
+# Anchor to the repo root so `reflex run` works from any cwd.
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+load_dotenv(_PROJECT_ROOT / ".env.local")
+
+
+def is_configured() -> bool:
+    """True when a Convex deployment URL is available."""
+    return bool(os.getenv("CONVEX_URL"))
+
+
+@lru_cache(maxsize=1)
+def database() -> Database:
+    url = os.getenv("CONVEX_URL")
+    if not url:
+        msg = (
+            "CONVEX_URL is not set. Run `npx convex dev` once to provision a "
+            "deployment, then ensure .env.local contains CONVEX_URL."
+        )
+        raise RuntimeError(msg)
+    return Database(url)
+
+
+# ---------------------------------------------------------------------------
+# Async wrappers (convex-orm programs in tasks_model.py)
+# ---------------------------------------------------------------------------
+
+
+async def tasks_list() -> list[dict[str, Any]]:
+    return (await database().query(list_tasks))["rows"]
+
+
+async def tasks_add(text: str) -> None:
+    await database().mutate(add_task, text=text)
+
+
+async def tasks_toggle(task_id: str) -> None:
+    await database().mutate(toggle_task, id=task_id)
+
+
+async def tasks_remove(task_id: str) -> None:
+    await database().mutate(remove_task, id=task_id)
+
+
+async def tasks_clear_completed() -> None:
+    """Delete completed tasks in batches (each batch is one atomic transaction)."""
+    while await database().mutate(clear_completed):
+        pass
+
+
+def watch_tasks() -> AsyncIterator[dict[str, Any]]:
+    """Live results of `list_tasks`: one dict {"rows": [...], "hasMore": bool} per distinct snapshot."""
+    return database().watch(list_tasks)

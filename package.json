@@ -1,0 +1,12 @@
+{
+  "name": "convex-reflex",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Convex backend functions for the convex-reflex demo",
+  "scripts": {
+    "dev": "convex dev"
+  },
+  "dependencies": {
+    "convex": "^1.17.0"
+  }
+}
