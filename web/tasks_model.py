@@ -45,25 +45,25 @@ def done_count():
     return Task.by_status.get(True)
 
 
-@mutation(public=True)
+@mutation(public=True, auth=True)
 def add_task(text: str):
     require(text != "", EmptyText)
     return Task.insert(text=text, is_completed=False).id  # callers get the new id without a read-back
 
 
-@mutation(public=True)
+@mutation(public=True, auth=True)
 def toggle_task(id: Id[Task]):
     t = Task.get(id)
     t.update(is_completed=~_.is_completed)
     return ~t.is_completed  # the new value (t is the pre-update snapshot)
 
 
-@mutation(public=True)
+@mutation(public=True, auth=True)
 def remove_task(id: Id[Task]):
     Task.get(id).delete()
 
 
-@mutation(public=True)
+@mutation(public=True, auth=True)
 def clear_completed():
     """Delete up to PAGE completed tasks; returns has_more so the caller can loop."""
     rows = Task.where(is_completed=True).limit(PAGE)

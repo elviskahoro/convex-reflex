@@ -33,6 +33,9 @@ export const done_count = query({
 export const add_task = mutation({
   args: { text: v.string(), },
   handler: async (ctx, { text: a_text, }: any) => {
+    const identity_ = await ctx.auth.getUserIdentity();
+    if (identity_ === null) throw new Error("unauthenticated");
+    const a__viewer = identity_.subject;
     if (!rt.bool((rt.cmp(a_text, "") !== 0))) throw new Error("require:" + "empty_text");
     const id_d1 = await ctx.db.insert("tasks" as any, {"text": a_text, "is_completed": false, } as any);
     const v_d1 = (await ctx.db.get(id_d1)) ?? undefined;
@@ -52,6 +55,9 @@ export const add_task = mutation({
 export const toggle_task = mutation({
   args: { id: v.id("tasks"), },
   handler: async (ctx, { id: a_id, }: any) => {
+    const identity_ = await ctx.auth.getUserIdentity();
+    if (identity_ === null) throw new Error("unauthenticated");
+    const a__viewer = identity_.subject;
     const v_d1 = (await ctx.db.get(a_id as any)) ?? undefined;
     const v_agg1_cur = (await ctx.db.get(rt.doc(v_d1)._id as any)) ?? undefined;
     const v_agg1_og = (v_agg1_cur as any)?.["is_completed"];
@@ -79,6 +85,9 @@ export const toggle_task = mutation({
 export const remove_task = mutation({
   args: { id: v.id("tasks"), },
   handler: async (ctx, { id: a_id, }: any) => {
+    const identity_ = await ctx.auth.getUserIdentity();
+    if (identity_ === null) throw new Error("unauthenticated");
+    const a__viewer = identity_.subject;
     const v_d1 = (await ctx.db.get(a_id as any)) ?? undefined;
     const v_agg1_cur = (await ctx.db.get(rt.doc(v_d1)._id as any)) ?? undefined;
     const v_agg1_og = (v_agg1_cur as any)?.["is_completed"];
@@ -97,6 +106,9 @@ export const remove_task = mutation({
 export const clear_completed = mutation({
   args: { },
   handler: async (ctx, { }: any) => {
+    const identity_ = await ctx.auth.getUserIdentity();
+    if (identity_ === null) throw new Error("unauthenticated");
+    const a__viewer = identity_.subject;
     const v_rows1 = rt.rows(await ctx.db.query("tasks").withIndex("by_completed", (q: any) => q.eq("is_completed", true)).take(500 + 1), 500);
     for (let k = 0; k < v_rows1.length; k++) {
       const v_r2 = v_rows1[k];
