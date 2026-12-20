@@ -103,3 +103,6 @@ design (`web/components/`, `assets/globals.css`) into `web/` and added WorkOS Au
 `/auth/login`, `/auth/callback`, `/auth/logout`, `/account`, `/logged-out`, with offline
 tests (`web/components/auth/`, `web/pages/account/`, `tests/test_auth.py`). Upgraded
 Reflex to 0.10.1. The WorkOS design and live probes are logged above (12-16 to 12-18).
+
+### 2026-12-20 (Sentry)
+Added optional Sentry support (`web/sentry.py`): Python SDK init plus a browser SDK loader in the page head, both gated on `SENTRY_DSN`. Intended to be upstreamed to the Reflex starter template.

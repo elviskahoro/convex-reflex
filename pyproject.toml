@@ -12,6 +12,7 @@ dependencies = [
     # reflex.model needs sqlalchemy[asyncio]; sqlalchemy>=2.1 no longer pulls greenlet by default
     "greenlet>=3.0",
     "pydantic>=2",
+    "sentry-sdk>=2.0",
 ]
 
 [dependency-groups]

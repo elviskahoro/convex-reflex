@@ -6,8 +6,12 @@ from web.components.auth import routes as auth_routes
 from web.pages.account import AccountState, logged_out_page, page as account_page
 from web.pages.index import page
 from web.pages.index.page import IndexState
+from web.sentry import head_components, init_sentry
+
+init_sentry()
 
 app = rx.App(
+    head_components=head_components(),
     stylesheets=[
         "https://fonts.googleapis.com/css2?family=Oxanium:wght@200..800&display=swap",
         "/globals.css",
