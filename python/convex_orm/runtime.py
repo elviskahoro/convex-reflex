@@ -1,0 +1,136 @@
+"""Runtime: call generated Convex functions (one per traced program) and watch queries live.
+
+    db = Database(url)                                   # functions live in convex/generated.ts (module "generated")
+    await db.mutate(add_task, owner="me", text="hi")
+    rows = await db.query(my_tasks, owner="me")          # {"rows": [...], "hasMore": bool}
+    async for result in db.watch(my_tasks, owner="me"):  # deduplicated, shared across all watchers in the process
+        ...
+
+Read-only programs are emitted as Convex queries and programs that write as mutations (effect analysis in
+core/emit.mojo); use `query`/`watch` for the former and `mutate` for the latter. Generate the module with
+`convex-orm codegen` after changing programs.
+
+Conventions inherited from `projects/convex-reflex`: the sync client is wrapped in `asyncio.to_thread`;
+subscriptions are only ever consumed with `async for` (sync iteration holds the GIL and freezes the process);
+one dedicated client holds one subscription per distinct (program, args) and fans out to every watcher.
+New here: results are deduplicated, because the Python client yields an identical value after any write
+(see LEARNINGS.md, "Live queries").
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+from dataclasses import dataclass, field
+from typing import Any, AsyncIterator
+
+from convex import ConvexClient
+
+from .errors import translate
+
+from . import Program
+
+_UNSET = object()
+
+
+@dataclass
+class _Channel:
+    key: str
+    subscription: Any
+    pump: asyncio.Task | None = None
+    queues: set = field(default_factory=set)
+    latest: Any = _UNSET
+    failed: BaseException | None = None
+    pushes: int = 0     # server pushes received (before dedupe), for tests/metrics
+    delivered: int = 0  # distinct values fanned out
+
+    def publish(self, item: Any) -> None:
+        self.latest = item
+        self.delivered += 1
+        for q in self.queues:
+            if q.full():  # latest-value semantics: a slow consumer skips to the newest result
+                q.get_nowait()
+            q.put_nowait(item)
+
+
+class Database:
+    def __init__(self, url: str, module: str = "generated", admin_key: str | None = None):
+        """`admin_key` is needed to call internal functions (the default for model-layer programs)."""
+        self.url, self.module, self._admin_key = url, module, admin_key
+        self._rpc = ConvexClient(url)          # request/response calls
+        if admin_key:
+            self._rpc.set_admin_auth(admin_key)
+        self._live: ConvexClient | None = None  # dedicated client for subscriptions
+        self._channels: dict[str, _Channel] = {}
+        self.subscribe_calls = 0                 # number of Convex subscriptions ever opened (tests)
+
+    def _fn(self, program: Program) -> str:
+        return f"{self.module}:{program.name}"
+
+    async def _call(self, fn: Any, program: Program, args: dict) -> Any:
+        try:
+            return await asyncio.to_thread(fn, self._fn(program), args)
+        except Exception as e:
+            t = translate(e)
+            if t is e:
+                raise
+            raise t from e
+
+    async def mutate(self, program: Program, **args: Any) -> Any:
+        return await self._call(self._rpc.mutation, program, args)
+
+    async def query(self, program: Program, **args: Any) -> Any:
+        return await self._call(self._rpc.query, program, args)
+
+    async def watch(self, program: Program, **args: Any) -> AsyncIterator[Any]:
+        fn = self._fn(program)
+        key = json.dumps([fn, args], sort_keys=True, default=str)
+        ch = self._channels.get(key)
+        if ch is None:
+            if self._live is None:
+                self._live = ConvexClient(self.url)
+                if self._admin_key:
+                    self._live.set_admin_auth(self._admin_key)
+            self.subscribe_calls += 1
+            ch = _Channel(key, self._live.subscribe(fn, args))
+            self._channels[key] = ch
+            ch.pump = asyncio.create_task(self._pump(ch))
+        if ch.failed is not None:
+            raise ch.failed
+        q: asyncio.Queue = asyncio.Queue(maxsize=1)
+        ch.queues.add(q)
+        if ch.latest is not _UNSET:  # new watchers get the current value immediately
+            q.put_nowait(ch.latest)
+        try:
+            while True:
+                item = await q.get()
+                if isinstance(item, BaseException):
+                    raise item
+                yield item
+        finally:
+            ch.queues.discard(q)
+            if not ch.queues:
+                self._teardown(ch)
+
+    async def _pump(self, ch: _Channel) -> None:
+        try:
+            async for value in ch.subscription:
+                ch.pushes += 1
+                if ch.latest is not _UNSET and value == ch.latest:
+                    continue  # duplicate push: nothing changed for this query
+                ch.publish(value)
+        except asyncio.CancelledError:
+            raise
+        except BaseException as exc:  # noqa: BLE001 - surface to watchers
+            ch.failed = exc
+            ch.publish(exc)
+            self._channels.pop(ch.key, None)
+
+    def _teardown(self, ch: _Channel) -> None:
+        if ch.pump is not None:
+            ch.pump.cancel()
+        try:
+            if ch.subscription.inner.exists():  # unsubscribe() would otherwise re-subscribe just to close
+                ch.subscription.unsubscribe()
+        except Exception:  # noqa: BLE001
+            pass
+        self._channels.pop(ch.key, None)

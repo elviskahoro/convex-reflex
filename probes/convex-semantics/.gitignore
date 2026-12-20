@@ -1,0 +1,7 @@
+.venv-py/
+node_modules/
+.env.local
+dev.log
+convex/_generated/
+convex/generated.ts
+convex/_rt.ts
