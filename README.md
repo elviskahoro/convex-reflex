@@ -136,6 +136,7 @@ Everything below was verified empirically against a running local Convex deploym
 
 ### Convex CLI / dev-deployment findings
 
+- Cloud vs self-hosted: see `docs/native-build.md`.
 - **No login needed for local dev**: `npx convex deployment select local` + `npx convex dev` runs an anonymous local backend on `:3210` and writes `CONVEX_DEPLOYMENT`, `CONVEX_URL`, and `CONVEX_SITE_URL` into `.env.local`. The whole demo was built and tested without a Convex account.
 - `--local` as a flag is deprecated; deployment selection is the replacement.
 - `npx convex codegen` requires a configured deployment — it cannot typecheck `convex/*.ts` offline. Deploying via `npx convex dev` is what validates functions and creates schema indexes.
