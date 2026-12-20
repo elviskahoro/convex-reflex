@@ -98,3 +98,6 @@ dev.log
 ci/.venv
 !/uv.lock
 !ci/uv.lock
+__pycache__/
+*.pyc
+reflex.lock/

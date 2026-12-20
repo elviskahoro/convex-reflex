@@ -226,6 +226,11 @@ def emit_module(programs: PythonObject, schema: PythonObject) raises -> PythonOb
             kind = "internalMutation" if kind == "mutation" else "internalQuery"
         out += "export const " + String(name) + " = " + kind + "({\n  args: { " + argdecl + "},\n"
         out += "  handler: async (ctx, { " + destruct + "}: any) => {\n"
+        if "auth" in prog and Bool(prog["auth"]):
+            # Identity comes from the verified JWT (convex/auth.config.ts), never from client arguments.
+            out += "    const identity_ = await ctx.auth.getUserIdentity();\n"
+            out += "    if (identity_ === null) throw new Error(\"unauthenticated\");\n"
+            out += "    const a__viewer = identity_.subject;\n"
         out += emit_stmts(prog["body"], schema, "    ")
         out += "    return null;\n  },\n});\n\n"
     return PythonObject(out)

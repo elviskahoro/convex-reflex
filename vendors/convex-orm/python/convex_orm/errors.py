@@ -15,11 +15,17 @@ class Require(Exception):
         Require.registry[cls.code] = cls
 
 
+class Unauthenticated(Exception):
+    """The generated function requires a signed-in caller (`viewer()` / `auth=True`) and none was verified."""
+
+
 _PAT = re.compile(r"require:([A-Za-z0-9_]+)")
 
 
 def translate(exc: BaseException) -> BaseException:
     """Map a Convex server error from a failed `require` to its Require class; anything else is returned unchanged."""
+    if "unauthenticated" in str(exc) and "require:" not in str(exc):
+        return Unauthenticated("unauthenticated")
     m = _PAT.search(str(exc))
     if not m:
         return exc

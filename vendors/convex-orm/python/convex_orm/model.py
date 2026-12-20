@@ -38,6 +38,16 @@ class _Trace:
     def __init__(self, m: Mutation):
         self.m = m
         self.plan: list[dict] = []
+        self.auth = False   # set by viewer() or auth=True: the generated function requires a signed-in caller
+
+
+def viewer() -> Expr:
+    """The caller's identity subject (the signed-in user id from the verified JWT), usable in any traced expression.
+
+    It is never a client argument: the generated function derives it from `ctx.auth` and rejects unauthenticated
+    callers with `unauthenticated`. Using it marks the program as requiring auth."""
+    _trace().auth = True
+    return Expr({"arg": "_viewer"})
 
 
 def _trace() -> _Trace:
@@ -279,7 +289,7 @@ class ModelProgram(Program):
         return {"program": self.name, "reads": self.plan, "ir": self.ir}
 
 
-def _trace_fn(fn: Callable, read_only: bool, internal: bool = True) -> ModelProgram:
+def _trace_fn(fn: Callable, read_only: bool, internal: bool = True, auth: bool = False) -> ModelProgram:
     import inspect
     params = list(inspect.signature(fn).parameters)
     hints = get_type_hints(fn)
@@ -292,6 +302,8 @@ def _trace_fn(fn: Callable, read_only: bool, internal: bool = True) -> ModelProg
     finally:
         _current.reset(token)
     ir: dict = {"args": params, "body": tr.m._body}
+    if auth or tr.auth:
+        ir["auth"] = True   # emitted as an identity check; `viewer()` reads the subject (see core/emit.mojo)
     if internal:
         ir["internal"] = True   # internalMutation/internalQuery: only reachable with the admin key (API.md G)
     arg_types = {p: _arg_type(fn.__name__, p, hints[p]) for p in params if p in hints}
@@ -302,19 +314,19 @@ def _trace_fn(fn: Callable, read_only: bool, internal: bool = True) -> ModelProg
     return ModelProgram(fn.__name__, ir, tr.plan)
 
 
-def mutation(fn: Optional[Callable] = None, *, public: bool = False):
+def mutation(fn: Optional[Callable] = None, *, public: bool = False, auth: bool = False):
     """Trace `fn(*args)` once into an IR program. Programs that never write are emitted as Convex queries.
     Internal by default (call with the admin key); `@mutation(public=True)` exposes it to any client."""
     if fn is None:
-        return lambda f: _trace_fn(f, read_only=False, internal=not public)
-    return _trace_fn(fn, read_only=False, internal=not public)
+        return lambda f: _trace_fn(f, read_only=False, internal=not public, auth=auth)
+    return _trace_fn(fn, read_only=False, internal=not public, auth=auth)
 
 
-def query(fn: Optional[Callable] = None, *, public: bool = False):
+def query(fn: Optional[Callable] = None, *, public: bool = False, auth: bool = False):
     """Like `mutation`, but fails at decoration time if the function writes."""
     if fn is None:
-        return lambda f: _trace_fn(f, read_only=True, internal=not public)
-    return _trace_fn(fn, read_only=True, internal=not public)
+        return lambda f: _trace_fn(f, read_only=True, internal=not public, auth=auth)
+    return _trace_fn(fn, read_only=True, internal=not public, auth=auth)
 
 
 # ---------------------------------------------------------------- schema
