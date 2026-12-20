@@ -106,3 +106,5 @@ Reflex to 0.10.1. The WorkOS design and live probes are logged above (12-16 to 1
 
 ### 2026-12-20 (Sentry)
 Added optional Sentry support (`web/sentry.py`): Python SDK init plus a browser SDK loader in the page head, both gated on `SENTRY_DSN`. Intended to be upstreamed to the Reflex starter template.
+
+Sentry secrets live in Infisical under `/convex-reflex` (envs `dev`, `prod`; keys `SENTRY_DSN`, `SENTRY_ENVIRONMENT`). Run with `infisical run --path /convex-reflex --env dev -- uv run reflex run`. The Sentry project is `sanhedrin-tech/convex-reflex`.
