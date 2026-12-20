@@ -18,7 +18,7 @@
 ## Partner evidence
 
 - **Convex:** tasks table and functions generated from a Python model, called from Reflex events, with a live subscription (`convex/schema.ts`, `convex/generated.ts`, `web/tasks_model.py`, `web/services/convex_backend.py`)
-- **WorkOS:** week-one prototyping in the bristol-ventures monorepo (`projects/reflex-workos/overlay/`, live probes and reports under `projects/`); AuthKit sign-in here: server routes, sealed-cookie verification in Python, account and signed-out pages (`web/components/auth/workos.py`, `web/pages/account/page.py`, `web/web.py`)
+- **WorkOS:** week-one prototyping in the bristol-ventures monorepo (`research/workos/overlay/`, reports in `research/workos/`); AuthKit sign-in here: server routes, sealed-cookie verification in Python, account and signed-out pages (`web/components/auth/workos.py`, `web/pages/account/page.py`, `web/web.py`)
 
 ## Log
 
@@ -33,7 +33,7 @@ into WorkOS support for Reflex and into designing a more native Python integrati
 Convex, a Python ORM (convex-orm). Its history before 2026-10-17 is in the original
 repo, not here.
 
-Paths in the WorkOS entries below (`projects/…`, `.rwx/…`, `.mcp.json`) are in the bristol-ventures monorepo (https://github.com/SanhedrinTech/bristol-ventures), where this exploration was done in the same week.
+Paths in the WorkOS entries below (`projects/reflex-workos/…`, `projects/REPORT-*.md`, `projects/COMPARISON-*.md`, `projects/AUTH-OVERLAYS-NOTES.md`) were copied into `research/workos/` in this repo (see `research/workos/INDEX.md`); `.rwx/…` pipelines and `.mcp.json` stayed in the bristol-ventures monorepo, where the exploration was done the same week.
 
 ### 2026-12-16 - af33c96
 Added the WorkOS MCP server to the project MCP config (`.mcp.json`). This is

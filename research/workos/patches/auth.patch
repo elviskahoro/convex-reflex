@@ -1,0 +1,49 @@
+diff -ruN a/app.py b/app.py
+--- a/app.py	2026-12-17 15:39:25.146800318 +0000
++++ b/app.py	2026-12-17 15:39:25.157979356 +0000
+@@ -71,6 +71,11 @@
+         ),
+     )
+ 
++from web.auth import routes as auth_routes  # noqa: E402
++
++if reflex_app._api is not None:  # pyright: ignore[reportPrivateUsage]
++    reflex_app._api.routes.extend(auth_routes())  # pyright: ignore[reportPrivateUsage]
++
+ # Serve the exported frontend from the same Function, after Reflex's own routes
+ # (/ping, /_event, /_upload), the way Reflex's single-port mode does.
+ _dist = Path(__file__).parent / "frontend_dist"
+diff -ruN a/pyproject.toml b/pyproject.toml
+--- a/pyproject.toml	2026-12-17 15:39:25.146719208 +0000
++++ b/pyproject.toml	2026-12-17 15:39:25.157684018 +0000
+@@ -4,6 +4,7 @@
+ description = "A Reflex starter template"
+ requires-python = ">=3.11"
+ dependencies = [
++  "workos>=10.9.0",
+   "reflex==0.10.1",
+   "reflex-components-core==0.10.1",
+   "vercel>=0.5",
+diff -ruN a/web/web.py b/web/web.py
+--- a/web/web.py	2026-12-17 15:39:25.146767923 +0000
++++ b/web/web.py	2026-12-17 15:39:25.157859192 +0000
+@@ -35,3 +35,19 @@
+     description="Fixtures for Bombadil property-based browser testing.",
+     on_load=BombadilState.on_load,
+ )
++
++from web.pages.account import page as account_page
++from web.pages.account.logged_out import page as logged_out_page
++from web.pages.account.page import AccountState
++
++app.add_page(  # pyright: ignore[reportUnknownMemberType]
++    component=account_page,
++    route="/account",
++    title="Account",
++    on_load=AccountState.load,
++)
++app.add_page(  # pyright: ignore[reportUnknownMemberType]
++    component=logged_out_page,
++    route="/logged-out",
++    title="Signed out",
++)
