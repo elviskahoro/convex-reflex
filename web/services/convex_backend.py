@@ -15,7 +15,7 @@ from typing import Any, AsyncIterator
 
 from dotenv import load_dotenv
 
-from web.convex_orm.runtime import Database
+from convex_orm.runtime import Database
 
 from web.tasks_model import (
     add_task,

@@ -8,7 +8,7 @@ this file; the generated files are committed.
 
 from __future__ import annotations
 
-from web.convex_orm import Index, Table, mutation, schema_ir
+from convex_orm import Index, Table, mutation, schema_ir
 
 
 class Task(Table):
