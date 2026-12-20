@@ -133,7 +133,11 @@ def emit_stmts(stmts: PythonObject, schema: PythonObject, pad: String) raises ->
             var b = s["insert"]
             var name = String(b["as"])
             out += pad + "const id_" + name + " = await ctx.db.insert(" + js(b["table"]) + " as any, " + obj_literal(b["fields"]) + " as any);\n"
-            out += pad + "const v_" + name + " = (await ctx.db.get(id_" + name + ")) ?? undefined;\n"
+            # The read-back is only needed when a later statement refers to the binding. The binding name appears
+            # once as this insert's own "as"; any further quoted occurrence (conservatively, even a field name) keeps it.
+            var needle = String("\"") + name + String("\"")
+            if Int(py=Python.import_module("json").dumps(stmts).count(needle)) > 1:
+                out += pad + "const v_" + name + " = (await ctx.db.get(id_" + name + ")) ?? undefined;\n"
         elif "patch" in s:
             var b = s["patch"]
             var fields = String("{")
