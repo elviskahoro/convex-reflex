@@ -66,9 +66,15 @@ class Database:
     def _fn(self, program: Program) -> str:
         return f"{self.module}:{program.name}"
 
-    async def _call(self, fn: Any, program: Program, args: dict) -> Any:
+    async def _call(self, kind: str, program: Program, args: dict) -> Any:
+        """`kind` is "query" or "mutation". Uses the client's awaitable `a<kind>` when it has one (the convex-py fork:
+        no thread, no GIL held while waiting), else the blocking call in a worker thread (PyPI convex)."""
+        name, args = self._fn(program), canonical_args(args)
         try:
-            return await asyncio.to_thread(fn, self._fn(program), canonical_args(args))
+            native = getattr(self._rpc, "a" + kind, None)
+            if native is not None:
+                return await native(name, args)
+            return await asyncio.to_thread(getattr(self._rpc, kind), name, args)
         except Exception as e:
             t = translate(e)
             if t is e:
@@ -76,10 +82,10 @@ class Database:
             raise t from e
 
     async def mutate(self, program: Program, **args: Any) -> Any:
-        return await self._call(self._rpc.mutation, program, args)
+        return await self._call("mutation", program, args)
 
     async def query(self, program: Program, **args: Any) -> Any:
-        return await self._call(self._rpc.query, program, args)
+        return await self._call("query", program, args)
 
     async def watch(self, program: Program, **args: Any) -> AsyncIterator[Any]:
         fn = self._fn(program)

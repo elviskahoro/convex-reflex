@@ -15,4 +15,6 @@ for i in $(seq 1 120); do grep -q "functions ready\|✖" dev.log && break; sleep
 tail -8 dev.log
 grep -q "functions ready" dev.log || { echo "convex dev did not become ready"; exit 2; }
 export CONVEX_URL=$(grep -h '^CONVEX_URL' .env.local | head -1 | cut -d= -f2- | tr -d '"')
-PYTHONPATH=. uv run python tests/e2e_services.py
+# Use the forked convex-py when scripts/build_convex_py.sh has produced a wheel (awaitable client calls).
+if ls /tmp/wheels/convex-*.whl >/dev/null 2>&1; then uv pip install -q --reinstall --no-deps /tmp/wheels/convex-*.whl; fi
+PYTHONPATH=. uv run --no-sync python tests/e2e_services.py

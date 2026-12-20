@@ -52,6 +52,8 @@ async def main():
             if len(seen) >= 6:
                 return
 
+    native = hasattr(database()._rpc, "amutation")
+    print("INFO awaitable client calls (convex-py fork):", native)
     w = asyncio.create_task(watcher())
     await asyncio.wait_for(ready.wait(), 15)
     first_id = await tasks_add("first")
