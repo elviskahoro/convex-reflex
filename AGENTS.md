@@ -20,11 +20,11 @@ Demo of [Reflex](https://reflex.dev) (Python UI) using [Convex](https://convex.d
 
 ## Core rule
 
-Reflex state events never own data. They call Convex through `web/services/convex_backend.py`, the only place that talks to data. All persistence, queries, and reactivity live in Convex.
+Reflex state events never own data. **Reads are live Convex subscriptions opened by the browser directly** (`web/components/convex_live.py` + `assets/convex_live.jsx`, results held in `ClientStateVar`s): no Python process in the read path. Mutations still go through `web/services/convex_backend.py` (moving to browser-direct with auth in issue #6). All persistence, queries, and reactivity live in Convex.
 
 ## Layout
 
-- `web/`: Reflex app (`web.py`, `pages/`, `components/`, `services/`, `tasks_model.py`, vendored `convex_orm/`).
+- `web/`: Reflex app (`web.py`, `pages/`, `components/`, `services/`, `tasks_model.py`, `components/convex_live.py`; `convex_orm` is vendored at `vendors/convex-orm`).
 - `convex/`: Convex functions. `generated.ts` and `schema.ts` are GENERATED from `web/tasks_model.py`. Don't hand-edit them. Regenerate with `scripts/codegen.sh`.
 - `tests/`: `uv run pytest tests/test_auth.py` is the offline check. `tests/e2e_services.py` and `scripts/e2e.sh` are end-to-end.
 - `research/`: exploration notes and probes (WorkOS).
