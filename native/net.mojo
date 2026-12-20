@@ -62,3 +62,36 @@ def http_post_json(ip: StringSpan, port: Int, path: String, body: String) raises
     if not split:
         raise Error("malformed HTTP response")
     return String(resp[byte = split.value() + 4 :])
+
+
+def set_recv_timeout(fd: Int, seconds: Int):
+    """SO_RCVTIMEO so a stuck peer raises instead of hanging forever."""
+    var tv = List[UInt8](length=16, fill=0)
+    for i in range(8):
+        tv[i] = UInt8((seconds >> (8 * i)) & 0xFF)
+    _ = external_call["setsockopt", Int32](Int32(fd), Int32(1), Int32(20), tv.unsafe_ptr(), Int32(16))
+
+
+def recv_exact(fd: Int, n: Int) raises -> List[UInt8]:
+    var out = List[UInt8](capacity=n)
+    var buf = List[UInt8](length=n if n > 0 else 1, fill=0)
+    while len(out) < n:
+        var got = Int(external_call["recv", Int](Int32(fd), buf.unsafe_ptr(), n - len(out), Int32(0)))
+        if got <= 0:
+            raise Error("recv() failed or connection closed")
+        for i in range(got):
+            out.append(buf[i])
+    return out^
+
+
+def send_bytes(fd: Int, data: List[UInt8]) raises:
+    var sent = 0
+    while sent < len(data):
+        var n = Int(external_call["send", Int](Int32(fd), data.unsafe_ptr().unsafe_offset(sent), len(data) - sent, Int32(0)))
+        if n <= 0:
+            raise Error("send() failed")
+        sent += n
+
+
+def close_fd(fd: Int):
+    _ = external_call["close", Int32](Int32(fd))
