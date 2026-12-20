@@ -37,3 +37,14 @@ Agent skills live in `.agents/skills/` (Convex skills: `convex`, `convex-auth`, 
 ## Setup
 
 Copy `.env.local.example` to `.env.local` and set the `WORKOS_*` values. Python is managed with `uv` (`pyproject.toml`); Convex uses `package.json` (`npm run dev`).
+
+## RWX access tokens
+
+RWX tokens are already injected into the environment; always use them, never ask for one and never print them.
+
+- `RWX_ACCESS_TOKEN_ELVISKAHORO` — org `elviskahoro` (this repo's owner; use this one).
+- `RWX_ACCESS_TOKEN_SANHEDRINTECH` — org `sanhedrintech`.
+
+The `rwx` CLI reads `RWX_ACCESS_TOKEN`, so select one per command, e.g.
+`RWX_ACCESS_TOKEN="$RWX_ACCESS_TOKEN_ELVISKAHORO" rwx lint .rwx/tests.yml`.
+On not-found/unauthorized, try the other token.
