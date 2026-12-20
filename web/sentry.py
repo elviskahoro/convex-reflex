@@ -8,7 +8,8 @@ Everything is a no-op unless `SENTRY_DSN` is set, so the template runs unchanged
 - `head_components()`: a browser SDK loader + init script for `rx.App(head_components=...)`.
 
 Env vars: `SENTRY_DSN` (required to enable), `SENTRY_ENVIRONMENT`, `SENTRY_RELEASE` (defaults to `RAILWAY_GIT_COMMIT_SHA`),
-`SENTRY_TRACES_SAMPLE_RATE` (default 0.1). `SENTRY_DSN_BROWSER` overrides the DSN used in the browser.
+`SENTRY_TRACES_SAMPLE_RATE` (default 0.1).
+`SENTRY_KEEP_DEBUG_EVENTS=1` sends the `/sentry-debug` test errors (tagged `sentry_debug`); otherwise they are dropped. `SENTRY_DSN_BROWSER` overrides the DSN used in the browser.
 """
 
 from __future__ import annotations
@@ -33,6 +34,17 @@ def _common() -> dict[str, object]:
     }
 
 
+def drop_debug_events(event, hint):  # noqa: ARG001
+    """`before_send`: tag events from the /sentry-debug page; drop them unless SENTRY_KEEP_DEBUG_EVENTS=1."""
+    values = (event.get("exception") or {}).get("values") or []
+    if not any(str(v.get("value", "")).startswith("sentry-debug:") for v in values):
+        return event
+    if os.environ.get("SENTRY_KEEP_DEBUG_EVENTS") == "1":
+        event.setdefault("tags", {})["sentry_debug"] = "true"
+        return event
+    return None
+
+
 def init_sentry() -> bool:
     """Initialise the Python SDK. Returns True if Sentry was enabled."""
     dsn = _dsn()
@@ -40,7 +52,7 @@ def init_sentry() -> bool:
         return False
     import sentry_sdk
 
-    sentry_sdk.init(dsn=dsn, **_common())
+    sentry_sdk.init(dsn=dsn, before_send=drop_debug_events, **_common())
     return True
 
 

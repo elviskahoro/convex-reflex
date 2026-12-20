@@ -40,3 +40,23 @@ def test_backend_handler_reports_and_returns_toast(monkeypatch):
     events = sentry_sdk.get_client().transport.events
     assert any(ev["exception"]["values"][0]["value"] == "boom" for ev in events)
     assert result is not None
+
+
+def _debug_event():
+    return {"exception": {"values": [{"value": "sentry-debug: error inside a Reflex event handler"}]}}
+
+
+def test_debug_events_dropped_by_default(monkeypatch):
+    monkeypatch.delenv("SENTRY_KEEP_DEBUG_EVENTS", raising=False)
+    assert ws.drop_debug_events(_debug_event(), {}) is None
+
+
+def test_debug_events_kept_and_tagged_when_flagged(monkeypatch):
+    monkeypatch.setenv("SENTRY_KEEP_DEBUG_EVENTS", "1")
+    assert ws.drop_debug_events(_debug_event(), {})["tags"] == {"sentry_debug": "true"}
+
+
+def test_real_errors_pass_through(monkeypatch):
+    monkeypatch.delenv("SENTRY_KEEP_DEBUG_EVENTS", raising=False)
+    ev = {"exception": {"values": [{"value": "boom"}]}}
+    assert ws.drop_debug_events(ev, {}) is ev
