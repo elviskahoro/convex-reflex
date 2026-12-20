@@ -6,8 +6,25 @@ import { makeFunctionReference } from "convex/server";
 
 const clients = new Map(); // one websocket per deployment URL per tab
 
+// Convex asks for a token when it connects and again before the current one expires. Ours comes from the
+// Reflex server's /auth/token route (WorkOS session cookie -> short-lived access token JWT). Signed out => null,
+// and the client stays unauthenticated.
+async function fetchToken() {
+  try {
+    const res = await fetch("/auth/token", { credentials: "same-origin", cache: "no-store" });
+    if (!res.ok) return null;
+    return (await res.json()).token ?? null;
+  } catch {
+    return null;
+  }
+}
+
 function clientFor(url) {
-  if (!clients.has(url)) clients.set(url, new ConvexClient(url));
+  if (!clients.has(url)) {
+    const client = new ConvexClient(url);
+    client.setAuth(async () => fetchToken());
+    clients.set(url, client);
+  }
   return clients.get(url);
 }
 

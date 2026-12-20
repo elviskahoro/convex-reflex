@@ -12,7 +12,20 @@ def test_routes_registered() -> None:
         "/auth/login",
         "/auth/callback",
         "/auth/logout",
+        "/auth/token",
     }
+
+
+def test_token_requires_session() -> None:
+    """Signed out (no or garbage cookie): 401 and no token, never a 500."""
+    from starlette.applications import Starlette
+    from starlette.testclient import TestClient
+
+    client = TestClient(Starlette(routes=routes()))
+    for headers in ({}, {"cookie": "wos-session=garbage"}):
+        res = client.get("/auth/token", headers=headers)
+        assert res.status_code == 401 and res.json() == {"token": None}
+        assert res.headers["cache-control"] == "no-store"
 
 
 def test_no_cookie_is_signed_out() -> None:

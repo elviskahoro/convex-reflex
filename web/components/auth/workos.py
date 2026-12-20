@@ -16,10 +16,10 @@ import os
 from http.cookies import SimpleCookie
 from typing import TYPE_CHECKING
 
-from starlette.responses import RedirectResponse
+from starlette.responses import JSONResponse, RedirectResponse
 from starlette.routing import Route
 from workos import WorkOSClient
-from workos.session import seal_session_from_auth_response
+from workos.session import seal_session_from_auth_response, unseal_data
 
 from .identity import Identity
 
@@ -144,10 +144,47 @@ async def logout(request: Request) -> RedirectResponse:
     return response
 
 
+async def token(request: Request) -> JSONResponse:
+    """A fresh WorkOS access token (JWT) for the browser's Convex client, refreshing an expired session.
+
+    Convex verifies this JWT against WorkOS's JWKS (`convex/auth.config.ts`). The sealed session cookie stays
+    httpOnly; only the short-lived access token reaches JS. 401 when signed out.
+    """
+    headers = {"Cache-Control": "no-store"}
+    morsel = SimpleCookie(request.headers.get("cookie", "")).get(COOKIE)
+    if morsel is None:
+        return JSONResponse({"token": None}, status_code=401, headers=headers)
+    try:
+        session = _client().user_management.load_sealed_session(
+            session_data=morsel.value, cookie_password=_password()
+        )
+        sealed = morsel.value
+        if not getattr(session.authenticate(), "authenticated", False):
+            refreshed = session.refresh()
+            if not getattr(refreshed, "authenticated", False):
+                return JSONResponse({"token": None}, status_code=401, headers=headers)
+            sealed = refreshed.sealed_session
+        access = unseal_data(sealed, _password()).get("access_token")
+    except Exception:  # noqa: BLE001  # a tampered or stale cookie means signed out
+        return JSONResponse({"token": None}, status_code=401, headers=headers)
+    response = JSONResponse({"token": access}, headers=headers)
+    if sealed != morsel.value:
+        response.set_cookie(
+            COOKIE,
+            sealed,
+            httponly=True,
+            secure=request.url.scheme == "https",
+            samesite="lax",
+            path="/",
+        )
+    return response
+
+
 def routes() -> list[Route]:
     """Server routes to register on the Reflex app's Starlette API."""
     return [
         Route("/auth/login", login),
         Route(CALLBACK_PATH, callback),
         Route("/auth/logout", logout),
+        Route("/auth/token", token),
     ]
