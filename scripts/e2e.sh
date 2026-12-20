@@ -12,8 +12,17 @@ pkill -f "[c]onvex dev" || true; pkill -f "[c]onvex-local-backend" || true; slee
 export CONVEX_AGENT_MODE=anonymous CI=1
 # convex/auth.config.ts reads WORKOS_CLIENT_ID; a placeholder is enough for the local backend.
 npx convex env set WORKOS_CLIENT_ID e2e-placeholder >/dev/null 2>&1 || true
-rm -f dev.log; nohup npx convex dev > dev.log 2>&1 &
-for i in $(seq 1 120); do grep -q "functions ready\|✖" dev.log && break; sleep 2; done
+start_dev() {
+  rm -f dev.log; nohup npx convex dev > dev.log 2>&1 &
+  for i in $(seq 1 120); do grep -q "functions ready\|✖" dev.log && break; sleep 2; done
+}
+start_dev
+if grep -q "WORKOS_CLIENT_ID was not set\|WORKOS_CLIENT_ID is used in auth config" dev.log; then
+  # First push on a fresh local deployment: the deployment exists now, so the env var can be set; retry.
+  pkill -f "[c]onvex dev" || true; sleep 2
+  npx convex env set WORKOS_CLIENT_ID e2e-placeholder
+  start_dev
+fi
 tail -8 dev.log
 grep -q "functions ready" dev.log || { echo "convex dev did not become ready"; exit 2; }
 export CONVEX_URL=$(grep -h '^CONVEX_URL' .env.local | head -1 | cut -d= -f2- | tr -d '"')
