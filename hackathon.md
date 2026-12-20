@@ -121,3 +121,4 @@ Sentry round 3: `/sentry-debug` errors (`CONVEX-REFLEX-3` was one) are now dropp
 
 ### 2026-12-20 (auth on task mutations, part of #6)
 `add_task`, `toggle_task`, `remove_task` and `clear_completed` are now `auth=True`: the generated Convex functions reject callers without a WorkOS identity (`unauthenticated`). Reads stay public. The browser already surfaces the error in the UI. Not yet updated: `tests/e2e_services.py` calls the mutations with the admin key and no identity, so it needs an acting-as identity (or an expected-unauthenticated check) before it passes again.
+`tests/e2e_services.py` rewritten for the auth gate: asserts anonymous add/clear_completed are rejected, reads and the live watcher work anonymously. Toggle/remove and the happy path are not covered until the test can act as a signed-in user (tracked in #13). Not run locally (needs the RWX sandbox).
