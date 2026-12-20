@@ -1,0 +1,6 @@
+[project]
+name = "convex-reflex-ci"
+version = "0.0.0"
+requires-python = ">=3.11"
+# Pin in lockstep with the Dagger CLI (.rwx/packages/dagger.yml) and engine image.
+dependencies = ["dagger-io==0.21.8"]
