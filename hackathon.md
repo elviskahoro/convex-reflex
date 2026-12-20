@@ -110,3 +110,5 @@ Added optional Sentry support (`web/sentry.py`): Python SDK init plus a browser 
 Sentry secrets live in Infisical under `/convex-reflex` (envs `dev`, `prod`; keys `SENTRY_DSN`, `SENTRY_ENVIRONMENT`). Run with `infisical run --path /convex-reflex --env dev -- uv run reflex run`. The Sentry project is `sanhedrin-tech/convex-reflex`.
 
 Sentry verified end to end against the live app (backend `CONVEX-REFLEX-1`, browser `CONVEX-REFLEX-2`). Found that Reflex swallows event-handler exceptions, so `web/sentry.py` now supplies `backend_exception_handler`/`frontend_exception_handler` that report to Sentry before running Reflex's defaults. Offline tests in `tests/test_sentry.py`.
+
+Sentry round 2: added a `/sentry-debug` page (only with `SENTRY_DEBUG_PAGE=1`) and drove it in headless Chrome. A raised Reflex event-handler error (`CONVEX-REFLEX-3`) and an uncaught browser error (`-4`) both reach Sentry. Reflex also forwards browser errors to the backend, which double-reported them (`-5`), so the Python frontend handler was removed. Release defaults to `RAILWAY_GIT_COMMIT_SHA`. Source map upload is still open.

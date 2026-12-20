@@ -3,10 +3,11 @@
 Everything is a no-op unless `SENTRY_DSN` is set, so the template runs unchanged without Sentry.
 
 - `init_sentry()`: initialises `sentry-sdk` (call once at import time, before `rx.App`).
-- `backend_exception_handler` / `frontend_exception_handler`: pass to `rx.App(...)` so Reflex event-handler errors reach Sentry.
+- `backend_exception_handler`: pass to `rx.App(...)` so Reflex event-handler errors reach Sentry.
+  (No frontend handler: Reflex forwards browser errors to the backend too, which would double-report them.)
 - `head_components()`: a browser SDK loader + init script for `rx.App(head_components=...)`.
 
-Env vars: `SENTRY_DSN` (required to enable), `SENTRY_ENVIRONMENT`, `SENTRY_RELEASE`,
+Env vars: `SENTRY_DSN` (required to enable), `SENTRY_ENVIRONMENT`, `SENTRY_RELEASE` (defaults to `RAILWAY_GIT_COMMIT_SHA`),
 `SENTRY_TRACES_SAMPLE_RATE` (default 0.1). `SENTRY_DSN_BROWSER` overrides the DSN used in the browser.
 """
 
@@ -27,7 +28,7 @@ def _dsn() -> str:
 def _common() -> dict[str, object]:
     return {
         "environment": os.environ.get("SENTRY_ENVIRONMENT", "development"),
-        "release": os.environ.get("SENTRY_RELEASE") or None,
+        "release": os.environ.get("SENTRY_RELEASE") or os.environ.get("RAILWAY_GIT_COMMIT_SHA") or None,
         "traces_sample_rate": float(os.environ.get("SENTRY_TRACES_SAMPLE_RATE", "0.1")),
     }
 
@@ -52,17 +53,6 @@ def backend_exception_handler(exception: Exception):
 
         sentry_sdk.capture_exception(exception)
     return default_backend_exception_handler(exception)
-
-
-def frontend_exception_handler(exception: Exception) -> None:
-    """Errors the browser's React error boundary reports to the backend."""
-    from reflex.app import default_frontend_exception_handler
-
-    if _dsn():
-        import sentry_sdk
-
-        sentry_sdk.capture_exception(exception)
-    default_frontend_exception_handler(exception)
 
 
 def head_components() -> list[rx.Component]:
