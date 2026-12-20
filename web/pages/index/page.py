@@ -154,7 +154,7 @@ def page() -> rx.Component:
                     rx.button("Add", type="submit", size="3"),
                     width="100%",
                 ),
-                on_submit=lambda form: convex_mutation(IndexState.convex_url, "generated:add_task", text=form.to(dict[str, str])["text"]),
+                on_submit=lambda form: convex_mutation(IndexState.convex_url, "generated:add_task", text=form.to(dict[str, str])["text"].to(str).strip()),
                 reset_on_submit=True,
                 width="100%",
             ),
