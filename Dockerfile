@@ -1,6 +1,6 @@
 # Build the forked convex-py (Rust, PyO3) against the forked convex-rs into a musl wheel.
 FROM python:3.11-alpine AS convex-py-builder
-RUN apk add --no-cache bash curl gcc musl-dev linux-headers openssl-dev openssl-libs-static perl make
+RUN apk add --no-cache bash curl gcc musl-dev linux-headers openssl-dev openssl-libs-static perl make patchelf
 ENV PATH=/root/.cargo/bin:$PATH
 RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain nightly-2026-06-28
 RUN pip install --no-cache-dir maturin
