@@ -8,6 +8,7 @@ browser tab, the Convex dashboard, `npx convex run` — appear here live.
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import reflex as rx
@@ -63,16 +64,14 @@ class IndexState(rx.State):
         yield IndexState.watch_counts
 
     async def _refresh(self) -> None:
+        """Fallback read when the live watcher is not running: list and counts in one concurrent round."""
         try:
-            docs = await tasks_list()
+            docs, (remaining, completed) = await asyncio.gather(tasks_list(), tasks_counts())
         except Exception as exc:  # noqa: BLE001 — surface any Convex failure in the UI
             self.error = f"Convex error: {exc}"
             return
         self._apply(docs)
-        try:
-            self._set_counts(*await tasks_counts())
-        except Exception:  # noqa: BLE001 — counts are refreshed by the live watcher
-            pass
+        self._set_counts(remaining, completed)
         self.error = ""
 
     def _apply(self, docs: list[dict[str, Any]]) -> None:

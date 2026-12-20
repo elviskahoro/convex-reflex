@@ -35,6 +35,7 @@ export const add_task = mutation({
   handler: async (ctx, { text: a_text, }: any) => {
     if (!rt.bool((rt.cmp(a_text, "") !== 0))) throw new Error("require:" + "empty_text");
     const id_d1 = await ctx.db.insert("tasks" as any, {"text": a_text, "is_completed": false, } as any);
+    const v_d1 = (await ctx.db.get(id_d1)) ?? undefined;
     const v_agg1_g = false;
     const v_agg1_p = 1;
     let v_agg1_r: any = (await ctx.db.query("agg_by_status").withIndex("by_key", (q: any) => q.eq("key", v_agg1_g)).first()) ?? undefined;
@@ -43,6 +44,7 @@ export const add_task = mutation({
       v_agg1_r = await ctx.db.get(id_agg1_r);
     }
     await ctx.db.patch(rt.doc(v_agg1_r)._id, {"n": (rt.num((v_agg1_r as any)?.["n"]) + rt.num(v_agg1_p)), } as any);
+    return rt.ret(rt.doc(v_d1)._id);
     return null;
   },
 });
@@ -69,6 +71,7 @@ export const toggle_task = mutation({
     }
     await ctx.db.patch(rt.doc(v_agg1n_r)._id, {"n": (rt.num((v_agg1n_r as any)?.["n"]) + rt.num(v_agg1_np)), } as any);
     await ctx.db.patch(rt.doc(v_d1)._id, {"is_completed": (!rt.bool((v_d1 as any)?.["is_completed"])), } as any);
+    return rt.ret((!rt.bool((v_d1 as any)?.["is_completed"])));
     return null;
   },
 });

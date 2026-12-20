@@ -54,13 +54,15 @@ async def main():
 
     w = asyncio.create_task(watcher())
     await asyncio.wait_for(ready.wait(), 15)
-    await tasks_add("first")
+    first_id = await tasks_add("first")
+    check(isinstance(first_id, str) and len(first_id) > 8, "add returns the new id")
     await settle([("first", False)])
     await tasks_add("second")
     await settle([("second", False), ("first", False)])
     check(await texts() == [("second", False), ("first", False)], "list is newest first")
     docs = await tasks_list()
-    await tasks_toggle(docs[1]["_id"])           # complete "first"
+    new_state = await tasks_toggle(docs[1]["_id"])           # complete "first"
+    check(new_state is True, "toggle returns the new value")
     await settle([("second", False), ("first", True)])
     check(await texts() == [("second", False), ("first", True)], "toggle flips is_completed")
     check(await tasks_counts() == (1, 1), f"maintained counts match (open, done) {await tasks_counts()}")

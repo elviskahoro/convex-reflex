@@ -48,13 +48,14 @@ def done_count():
 @mutation(public=True)
 def add_task(text: str):
     require(text != "", EmptyText)
-    Task.insert(text=text, is_completed=False)
+    return Task.insert(text=text, is_completed=False).id  # callers get the new id without a read-back
 
 
 @mutation(public=True)
 def toggle_task(id: Id[Task]):
     t = Task.get(id)
     t.update(is_completed=~_.is_completed)
+    return ~t.is_completed  # the new value (t is the pre-update snapshot)
 
 
 @mutation(public=True)

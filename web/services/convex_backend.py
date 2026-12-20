@@ -59,12 +59,14 @@ async def tasks_list() -> list[dict[str, Any]]:
     return (await database().query(list_tasks))["rows"]
 
 
-async def tasks_add(text: str) -> None:
-    await database().mutate(add_task, text=text)
+async def tasks_add(text: str) -> str:
+    """Returns the new task's id."""
+    return await database().mutate(add_task, text=text)
 
 
-async def tasks_toggle(task_id: str) -> None:
-    await database().mutate(toggle_task, id=task_id)
+async def tasks_toggle(task_id: str) -> bool:
+    """Returns the new `is_completed` value."""
+    return await database().mutate(toggle_task, id=task_id)
 
 
 async def tasks_remove(task_id: str) -> None:
@@ -83,9 +85,10 @@ def watch_tasks() -> AsyncIterator[dict[str, Any]]:
 
 
 async def tasks_counts() -> tuple[int, int]:
-    """(open, done) from the maintained aggregate, exact regardless of list size."""
+    """(open, done) from the maintained aggregate, exact regardless of list size (two calls, pipelined)."""
     db = database()
-    return int(await db.query(open_count)), int(await db.query(done_count))
+    remaining, completed = await asyncio.gather(db.query(open_count), db.query(done_count))
+    return int(remaining), int(completed)
 
 
 async def watch_counts() -> AsyncIterator[tuple[int, int]]:
