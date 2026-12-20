@@ -42,6 +42,10 @@ struct SyncClient(Movable, Writable):
     def authenticate(mut self, jwt: String, identity_version: Int = 0) raises:
         self.ws.send_text('{"type":"Authenticate","tokenType":"User","value":' + quote(jwt) + ',"baseVersion":' + String(identity_version) + "}")
 
+    def authenticate_admin(mut self, key: String, identity_version: Int = 0) raises:
+        """Admin key auth (self-hosted deployments, internal functions)."""
+        self.ws.send_text('{"type":"Authenticate","tokenType":"Admin","value":' + quote(key) + ',"baseVersion":' + String(identity_version) + "}")
+
     def subscribe(mut self, udf_path: String, args_json: String = "{}") raises -> Int:
         """Add a live query; returns its query id."""
         var qid = self.next_query_id

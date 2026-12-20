@@ -22,7 +22,10 @@ import asyncio
 from dataclasses import dataclass, field
 from typing import Any, AsyncIterator
 
-from convex import ConvexClient
+try:
+    from convex import ConvexClient
+except ImportError:  # the native engine does not need the Rust client
+    ConvexClient = None  # type: ignore[assignment,misc]
 
 from .canonical import call_key, canonical_args
 from .errors import translate
@@ -53,11 +56,15 @@ class _Channel:
 
 
 class Database:
-    def __init__(self, url: str, module: str = "generated", admin_key: str | None = None):
-        """`admin_key` is needed to call internal functions (the default for model-layer programs)."""
+    def __init__(self, url: str, module: str = "generated", admin_key: str | None = None, native: Any = None):
+        """`admin_key` is needed to call internal functions (the default for model-layer programs).
+
+        `native` is an already-connected client with async `query`, `mutation` and `watch` (the Mojo engine's
+        `NativeClient`); when given it carries every call and subscription instead of the Rust `ConvexClient`."""
         self.url, self.module, self._admin_key = url, module, admin_key
-        self._rpc = ConvexClient(url)          # request/response calls
-        if admin_key:
+        self._native = native
+        self._rpc = ConvexClient(url) if native is None else None  # request/response calls
+        if admin_key and self._rpc is not None:
             self._rpc.set_admin_auth(admin_key)
         self._live: ConvexClient | None = None  # dedicated client for subscriptions
         self._channels: dict[str, _Channel] = {}
@@ -71,6 +78,8 @@ class Database:
         no thread, no GIL held while waiting), else the blocking call in a worker thread (PyPI convex)."""
         name, args = self._fn(program), canonical_args(args)
         try:
+            if self._native is not None:
+                return await getattr(self._native, kind)(name, args)
             native = getattr(self._rpc, "a" + kind, None)
             if native is not None:
                 return await native(name, args)
@@ -93,12 +102,15 @@ class Database:
         key = call_key(fn, args)
         ch = self._channels.get(key)
         if ch is None:
-            if self._live is None:
-                self._live = ConvexClient(self.url)
-                if self._admin_key:
-                    self._live.set_admin_auth(self._admin_key)
             self.subscribe_calls += 1
-            ch = _Channel(key, self._live.subscribe(fn, args))
+            if self._native is not None:
+                ch = _Channel(key, self._native.watch(fn, args))
+            else:
+                if self._live is None:
+                    self._live = ConvexClient(self.url)
+                    if self._admin_key:
+                        self._live.set_admin_auth(self._admin_key)
+                ch = _Channel(key, self._live.subscribe(fn, args))
             self._channels[key] = ch
             ch.pump = asyncio.create_task(self._pump(ch))
         if ch.failed is not None:
@@ -136,7 +148,7 @@ class Database:
         if ch.pump is not None:
             ch.pump.cancel()
         try:
-            if ch.subscription.inner.exists():  # unsubscribe() would otherwise re-subscribe just to close
+            if getattr(ch.subscription, "inner", None) is not None and ch.subscription.inner.exists():  # unsubscribe() would otherwise re-subscribe just to close
                 ch.subscription.unsubscribe()
         except Exception:  # noqa: BLE001
             pass

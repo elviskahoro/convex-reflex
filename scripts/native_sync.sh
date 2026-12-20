@@ -23,5 +23,5 @@ for i in $(seq 1 60); do grep -q "functions ready\|✖" dev.log && break; sleep 
 grep -q "functions ready" dev.log || { tail -10 dev.log; exit 2; }
 URL=$(grep -h '^CONVEX_URL' .env.local | head -1 | cut -d= -f2- | tr -d '"'); HP=${URL#http://}
 /tmp/sync_spike "${HP%%:*}" "${HP##*:}"
-CONVEX_URL="$URL" python3 $ROOT/native/test_client.py
+PYTHONPATH=$ROOT/vendors/convex-orm/python CONVEX_URL="$URL" python3 $ROOT/native/test_client.py
 pkill -f "[c]onvex dev" || true; pkill -f "[c]onvex-local-backend" || true

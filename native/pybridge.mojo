@@ -36,6 +36,12 @@ def _authenticate(py_self: PythonObject, jwt: PythonObject) raises -> PythonObje
     return PythonObject(None)
 
 
+def _authenticate_admin(py_self: PythonObject, key: PythonObject) raises -> PythonObject:
+    var c = py_self.downcast_value_ptr[SyncClient]()
+    c[].authenticate_admin(String(py=key))
+    return PythonObject(None)
+
+
 def _recv(py_self: PythonObject) raises -> PythonObject:
     var c = py_self.downcast_value_ptr[SyncClient]()
     return PythonObject(c[].ws.recv_text())
@@ -68,6 +74,7 @@ def PyInit_convexnative() abi("C") -> PythonObject:
             .def_method[_unsubscribe]("unsubscribe")
             .def_method[_mutate]("mutate")
             .def_method[_authenticate]("authenticate")
+            .def_method[_authenticate_admin]("authenticate_admin")
             .def_method[_recv]("recv")
             .def_method[_fd]("fd")
             .def_method[_pending]("pending")

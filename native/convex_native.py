@@ -35,12 +35,14 @@ class NativeClient:
         loop.add_reader(raw.fd(), self._on_readable)
 
     @classmethod
-    async def connect(cls, url: str, token: str | None = None) -> "NativeClient":
+    async def connect(cls, url: str, token: str | None = None, admin_key: str | None = None) -> "NativeClient":
         u = urlparse(url)
         tls = u.scheme == "https"
         raw = convexnative.Client(host=u.hostname, port=u.port or (443 if tls else 80), tls=tls)
         if token:
             raw.authenticate(token)
+        if admin_key:
+            raw.authenticate_admin(admin_key)
         return cls(raw, asyncio.get_running_loop())
 
     def _on_readable(self) -> None:
