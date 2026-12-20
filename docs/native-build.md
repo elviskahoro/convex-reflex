@@ -38,3 +38,6 @@ Measured against Convex Cloud from the same machine (`scripts/bench/`, 100 itera
 Gotcha found on the way: Convex deduplicates mutations per (session id, request id), so a client that reuses a session id gets old results replayed.
 
 Still open: wiring `NativeClient` in as the transport for `convex_orm`'s `Database` (Reflex's Python side), mutations as a signed-in user against the deployed app (needs the gated functions deployed), row-level deltas (#8), and the self-host compose file, which is untested.
+
+## Row-level deltas (#8)
+`native/deltas.py`: `diff_rows`/`apply_delta` (keyed by `_id`, order sent only when it changed) and `DeltaStream`, which wraps any `watch()` stream, drops identical re-pushes and yields `(value, delta)`. Unit-tested offline in `tests/test_deltas.py` (incl. a 300-step randomized round trip; a one-row edit in a 1000-row list yields a one-row delta). Not yet wired into Reflex state.
