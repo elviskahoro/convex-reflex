@@ -3,10 +3,10 @@
 - **Project:** Convex Reflex Bridge
 - **Event:** Build Break
 - **What it does:** A Reflex app that uses Convex as its backend, with the Convex functions generated from Python models (convex-orm), live queries, and WorkOS AuthKit sign-in.
-- **Live app:** not deployed
+- **Live app:** https://web-production-4937c8d8.up.railway.app
 - **Repo:** https://github.com/elviskahoro/convex-reflex
-- **Frontend:** not deployed
-- **Convex deployment:** not deployed
+- **Frontend:** Railway (Reflex, Docker + Caddy)
+- **Convex deployment:** https://confident-hippopotamus-920.convex.cloud
 - **Components:** none
 - **Partner stack:** convex, workos
 - **Convex features:** schema, indexes, queries, mutations, internal queries, internal mutations, realtime subscriptions
