@@ -7,7 +7,7 @@ handle /ping {
 	respond "pong" 200
 }
 
-@backend_routes path /_event/* /_upload /_upload/*
+@backend_routes path /_event/* /_upload /_upload/* /auth/*
 handle @backend_routes {
 	reverse_proxy localhost:8000
 }
