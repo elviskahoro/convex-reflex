@@ -16,6 +16,10 @@ RUN pip install --no-cache-dir uv && \
 
 COPY . .
 
+# Public origin baked into the exported frontend (Caddy proxies /_event etc. to the backend).
+ARG REFLEX_API_URL
+ENV REFLEX_API_URL=${REFLEX_API_URL}
+
 # Pre-build frontend at image build time so runtime only serves static assets.
 RUN .venv/bin/reflex init && \
     .venv/bin/reflex export --frontend-only && \

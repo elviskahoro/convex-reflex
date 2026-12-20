@@ -89,7 +89,7 @@ wheels/
 *.db
 *.py[cod]
 *.zip
-uv.lock
+# uv.lock is committed (Docker build needs it)
 .claude/settings.local.json
 node_modules/
 .env.local
