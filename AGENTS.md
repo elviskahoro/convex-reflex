@@ -24,7 +24,7 @@ Reflex state events never own data. **Reads are live Convex subscriptions opened
 
 ## Layout
 
-- `web/`: Reflex app (`web.py`, `pages/`, `components/`, `services/`, `tasks_model.py`, `components/convex_live.py`; `convex_orm` is vendored at `vendors/convex-orm`).
+- `web/`: Reflex app (`web.py`, `pages/`, `components/`, `services/`, `tasks_model.py`, `components/convex_live.py`; `convex_orm` is a git subtree at `vendors/convex-orm`, upstream `elviskahoro/convex-orm`; update with `git subtree pull --prefix=vendors/convex-orm https://github.com/elviskahoro/convex-orm.git main`, push changes back with `git subtree push`).
 - `convex/`: Convex functions. `generated.ts` and `schema.ts` are GENERATED from `web/tasks_model.py`. Don't hand-edit them. Regenerate with `scripts/codegen.sh`.
 - `tests/`: `uv run pytest tests/test_auth.py` is the offline check. `tests/e2e_services.py` and `scripts/e2e.sh` are end-to-end.
 - `research/`: exploration notes and probes (WorkOS).
