@@ -11,3 +11,29 @@
 - No review bots, no PR checks, no approval gates. Just push to `main`.
 
 If a workspace starts on another branch, merge or rebase it into `main` and push `main`.
+
+Guidance for AI coding agents working in this repo. `CLAUDE.md` is a symlink to this file, and `.claude/skills` is a symlink to `.agents/skills`.
+
+## What this is
+
+Demo of [Reflex](https://reflex.dev) (Python UI) using [Convex](https://convex.dev) as the primary backend, with WorkOS AuthKit sign-in. See `README.md`, `ARCHITECTURE.md`, `DEPLOYMENT.md`, and `docs/convex-auth.md`.
+
+## Core rule
+
+Reflex state events never own data. They call Convex through `web/services/convex_backend.py`, the only place that talks to data. All persistence, queries, and reactivity live in Convex.
+
+## Layout
+
+- `web/`: Reflex app (`web.py`, `pages/`, `components/`, `services/`, `tasks_model.py`, vendored `convex_orm/`).
+- `convex/`: Convex functions. `generated.ts` and `schema.ts` are GENERATED from `web/tasks_model.py`. Don't hand-edit them. Regenerate with `scripts/codegen.sh`.
+- `tests/`: `uv run pytest tests/test_auth.py` is the offline check. `tests/e2e_services.py` and `scripts/e2e.sh` are end-to-end.
+- `research/`: exploration notes and probes (WorkOS).
+- `hackathon.md`: running log of work. Add entries for notable changes.
+
+## Skills
+
+Agent skills live in `.agents/skills/` (Convex skills: `convex`, `convex-auth`, `convex-design`, `convex-docs`, etc.). Use them for any work touching `convex/`. Add new skills to `.agents/skills/`, not `.claude/skills/`.
+
+## Setup
+
+Copy `.env.local.example` to `.env.local` and set the `WORKOS_*` values. Python is managed with `uv` (`pyproject.toml`); Convex uses `package.json` (`npm run dev`).
