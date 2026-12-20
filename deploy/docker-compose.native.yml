@@ -4,7 +4,7 @@
 # To use the fork in vendors/convex-backend instead of the published image, build it and set CONVEX_BACKEND_IMAGE.
 services:
   backend:
-    image: ${CONVEX_BACKEND_IMAGE:-ghcr.io/get-convex/convex-backend:latest}
+    image: ${CONVEX_BACKEND_IMAGE:-ghcr.io/convex/convex-backend:latest}
     ports:
       - "3210:3210"   # client / sync websocket (CONVEX_URL)
       - "3211:3211"   # HTTP actions (CONVEX_SITE_URL)

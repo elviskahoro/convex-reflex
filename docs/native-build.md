@@ -18,7 +18,7 @@ Switching is configuration only: the app reads `CONVEX_URL` (Python and browser)
 3. `npx convex env set WORKOS_CLIENT_ID <id>` then `npx convex deploy`.
 4. `uv run reflex run`.
 
-Status: the compose file and env template are untested (no Docker in the authoring sandbox). `scripts/e2e.sh` covers the same code path against the anonymous local backend and is the CI check for it.
+Status: `scripts/native_docker.sh` brings this compose file up in Docker, deploys the real `convex/` functions with the admin key and drives them with the Mojo engine (anonymous rejected, signed-in flow passes). It uses `ghcr.io/convex/convex-backend`.
 
 ## Native engine (#15)
 `native/` is a Mojo client for Convex's sync protocol. It speaks to both Convex Cloud (TLS through OpenSSL loaded at runtime, DNS via libc) and a self-hosted backend (plain `ws://`).

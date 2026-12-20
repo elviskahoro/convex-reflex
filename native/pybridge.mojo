@@ -36,9 +36,9 @@ def _authenticate(py_self: PythonObject, jwt: PythonObject) raises -> PythonObje
     return PythonObject(None)
 
 
-def _authenticate_admin(py_self: PythonObject, key: PythonObject) raises -> PythonObject:
+def _authenticate_admin(py_self: PythonObject, key: PythonObject, impersonating: PythonObject) raises -> PythonObject:
     var c = py_self.downcast_value_ptr[SyncClient]()
-    c[].authenticate_admin(String(py=key))
+    c[].authenticate_admin(String(py=key), String(py=impersonating))
     return PythonObject(None)
 
 
