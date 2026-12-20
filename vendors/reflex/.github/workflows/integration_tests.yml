@@ -1,0 +1,447 @@
+name: integration-tests
+
+on:
+  push:
+    branches: ["main"]
+    paths-ignore:
+      - "**/*.md"
+  pull_request:
+    branches: ["main"]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.id || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # Windows CI would fail without this.
+  # Ref: https://gist.github.com/NodeJSmith/e7e37f2d3f162456869f015f842bcf15
+  # TODO: can we fix windows encoding natively within reflex? Bug above can hit real users too (less common, but possible)
+  # - Catch encoding errors when printing logs
+  # - Best effort print lines that contain illegal chars (map to some default char, etc.)
+  PYTHONIOENCODING: "utf8"
+  REFLEX_TELEMETRY_ENABLED: false
+  NODE_OPTIONS: "--max_old_space_size=8192"
+
+jobs:
+  # This filter cannot live on the pull_request trigger: a workflow that a path
+  # filter skips never reports its checks at all, so a branch rule requiring
+  # them blocks the merge forever. Filtered out here, the jobs below skip
+  # instead, and a skipped job reports as a pass.
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      run: ${{ steps.filter.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/changed_paths
+        id: filter
+        with:
+          paths-ignore: |
+            **/*.md
+
+  example-counter-and-nba-proxy:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    env:
+      OUTPUT_FILE: import_benchmark.json
+    timeout-minutes: 30
+    strategy:
+      # Prioritize getting more information out of the workflow (even if something fails)
+      fail-fast: false
+      matrix:
+        # Show OS combos first in GUI
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.14"]
+
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-tags: true
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup_build_env
+        with:
+          python-version: ${{ matrix.python-version }}
+          run-uv-sync: true
+
+      - name: Clone Reflex Examples Repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: reflex-dev/reflex-examples
+          path: reflex-examples
+          persist-credentials: false
+      - name: Install requirements for counter example
+        working-directory: ./reflex-examples/counter
+        run: |
+          uv pip install -r requirements.txt
+      - name: Check export --backend-only before init for counter example
+        working-directory: ./reflex-examples/counter
+        run: |
+          uv run reflex export --backend-only
+      - name: Check run --backend-only before init for counter example
+        run: |
+          uv run bash scripts/integration.sh ./reflex-examples/counter dev 8001 --backend-only --backend-port 8001
+      - name: Init Website for counter example
+        working-directory: ./reflex-examples/counter
+        run: |
+          uv run reflex init --loglevel debug
+      - name: Check export for counter example
+        working-directory: ./reflex-examples/counter
+        run: |
+          uv run reflex export
+      - name: Run Website and Check for errors
+        run: |
+          # Check that npm is home
+          npm -v
+          uv run bash scripts/integration.sh ./reflex-examples/counter dev
+      - name: Install requirements for nba proxy example
+        working-directory: ./reflex-examples/nba-proxy
+        run: |
+          uv pip install -r requirements.txt
+      - name: Check export --backend-only before init for nba-proxy example
+        working-directory: ./reflex-examples/nba-proxy
+        run: |
+          uv run reflex export --backend-only
+      - name: Init Website for nba-proxy example
+        working-directory: ./reflex-examples/nba-proxy
+        run: |
+          uv run reflex init --loglevel debug
+      - name: Run Website and Check for errors
+        run: |
+          # Check that npm is home
+          npm -v
+          uv run bash scripts/integration.sh ./reflex-examples/nba-proxy dev
+
+  reflex-docs:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+
+    env:
+      REFLEX_WEB_WINDOWS_OVERRIDE: "1"
+      # reflex-enterprise restricts `reflex run --env prod` to paid tiers but
+      # exempts reflex's own integration tests via the app harness flag.
+      APP_HARNESS_FLAG: "true"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-tags: true
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Install sfw BEFORE any dependency installation so all packages are scanned.
+      - name: Install Socket.dev Firewall (free)
+        uses: SocketDev/action@9ba0dc64cc8718a5e775c1cbcad779f4788bf6a6 # v1.4.0
+        with:
+          mode: firewall-free
+          # The job routes npm and bun through scripts/sfw-shims, activated after
+          # the tool setup below, and calls sfw explicitly for uv. The action's
+          # own shims would be shadowed by that setup, which fails its post step.
+          shims: 'false'
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+
+      # Inline setup_build_env steps so all installs go through sfw.
+      - name: Install UV
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ matrix.python-version }}
+          enable-cache: true
+          prune-cache: false
+          activate-environment: true
+          cache-dependency-glob: "uv.lock"
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      # Each setup step prepends its bin directory to PATH, so the shims go on
+      # last: activated before Setup Node, the npm shim would be shadowed.
+      - name: Activate sfw shims for npm and bun
+        run: |
+          SHIM_DIR="$(cd scripts/sfw-shims && pwd)"
+          echo "$SHIM_DIR" >> "$GITHUB_PATH"
+          echo "REFLEX_USE_SYSTEM_BUN=1" >> "$GITHUB_ENV"
+
+      - name: Install reflex-docs dependencies
+        working-directory: ./docs/app
+        run: sfw uv sync --frozen
+
+      - name: Init Website for reflex-docs
+        working-directory: ./docs/app
+        run: uv run --active --no-sync reflex init
+      - name: Install Playwright Chromium
+        if: matrix.python-version == '3.12'
+        working-directory: ./docs/app
+        run: uv run --active --no-sync playwright install chromium --only-shell
+      - name: Run Website and Check for errors
+        env:
+          # The browser tests drive the served prod build; one matrix leg is
+          # enough, the site they load is the same on both.
+          REFLEX_DOCS_PREVIEW_URL: http://localhost:3000
+          RUN_WHILE_SERVING: ${{ matrix.python-version == '3.12' && 'cd docs/app && pytest tests/test_docs_features_browser.py tests/test_editorial_browser.py -v' || '' }}
+        run: |
+          # Fail if a setup step has shadowed the sfw wrappers on PATH
+          for tool in npm bun; do
+            test "$(command -v "$tool")" = "$GITHUB_WORKSPACE/scripts/sfw-shims/$tool"
+          done
+          npm -v
+          uv run --active --no-sync bash scripts/integration.sh ./docs/app prod
+
+      - name: Validate docs links and published SEO metadata
+        working-directory: ./docs/app
+        run: uv run --active --no-sync pytest --runxfail tests/test_doc_links.py tests/test_published_seo.py -v
+
+      - name: Run docs frontend regression tests
+        working-directory: ./docs/app
+        run: uv run --active --no-sync node --test tests/frontend_quality.test.mjs
+
+      - name: Upload Socket.dev Firewall report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sfw-report-reflex-docs-py${{ matrix.python-version }}
+          path: ${{ env.SFW_JSON_REPORT_PATH }}
+          if-no-files-found: warn
+
+  rx-shout-from-template:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    strategy:
+      fail-fast: false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-tags: true
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup_build_env
+        with:
+          python-version: "3.14"
+          run-uv-sync: true
+
+      - name: Create app directory
+        run: mkdir rx-shout-from-template
+      - name: Init rx-shout from template
+        run: uv run reflex init --template https://github.com/masenf/rx_shout
+        working-directory: ./rx-shout-from-template
+      - name: Override reflex sources to local checkout
+        # Force reflex install editable from this repo instead of PyPI.
+        working-directory: ./rx-shout-from-template
+        run: |
+          cat >> pyproject.toml <<'EOF'
+
+          [tool.uv.sources]
+          reflex = { path = "..", editable = true }
+          EOF
+      - name: Install rx-shout dependencies
+        # Re-locks because pyproject.toml changed; --prerelease=allow matches
+        # the template's own lock options (rx_shout depends on reflex pre-releases).
+        working-directory: ./rx-shout-from-template
+        run: uv sync --prerelease=allow
+      - name: Run App and Check for errors
+        run: |
+          # Check that npm is home
+          npm -v
+          uv run --project ./rx-shout-from-template --no-sync bash scripts/integration.sh ./rx-shout-from-template prod
+
+  reflex-docs-macos:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        # Note: py311 version chosen due to available arm64 darwin builds.
+        python-version: ["3.11", "3.12"]
+    env:
+      # reflex-enterprise restricts `reflex run --env prod` to paid tiers but
+      # exempts reflex's own integration tests via the app harness flag.
+      APP_HARNESS_FLAG: "true"
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-tags: true
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup_build_env
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install Requirements for reflex-docs
+        working-directory: ./docs/app
+        run: uv sync
+      - name: Init Website for reflex-docs
+        working-directory: ./docs/app
+        run: uv run --active --no-sync reflex init
+      - name: Run Website and Check for errors
+        run: |
+          # Check that npm is home
+          npm -v
+          uv run --active --no-sync bash scripts/integration.sh ./docs/app prod
+
+  app-harness:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        state_manager: ["redis", "memory"]
+        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+      fail-fast: false
+    runs-on: ubuntu-22.04
+    services:
+      redis:
+        image: ${{ matrix.state_manager == 'redis' && 'mirror.gcr.io/library/redis:latest' || '' }}
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 6379:6379
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-tags: true
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup_build_env
+        with:
+          python-version: ${{ matrix.python-version }}
+          run-uv-sync: true
+          install-bun: true
+      - name: Run non-browser integration tests
+        env:
+          REFLEX_REDIS_URL: ${{ matrix.state_manager == 'redis' && 'redis://localhost:6379' || '' }}
+        run: uv run pytest tests/integration --ignore=tests/integration/tests_playwright --reruns 3 -rs -v --maxfail=5
+
+  app-harness-playwright:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        state_manager: ["redis", "memory"]
+        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+        split_index: [1, 2]
+      fail-fast: false
+    runs-on: ubuntu-22.04
+    services:
+      redis:
+        image: ${{ matrix.state_manager == 'redis' && 'mirror.gcr.io/library/redis:latest' || '' }}
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 6379:6379
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-tags: true
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup_build_env
+        with:
+          python-version: ${{ matrix.python-version }}
+          run-uv-sync: true
+          install-bun: true
+      - name: Install Playwright Chromium
+        run: uv run playwright install chromium --only-shell
+      - name: Run Playwright integration tests
+        env:
+          REFLEX_REDIS_URL: ${{ matrix.state_manager == 'redis' && 'redis://localhost:6379' || '' }}
+        # Each module's app is built once, so a module stays on one xdist
+        # worker (loadscope) and the workers share the runner's CPUs.
+        run: uv run pytest tests/integration/tests_playwright --reruns 3 -rs -v --maxfail=5 --splits 2 --group ${{ matrix.split_index }} --numprocesses logical --dist loadscope
+
+  bun-only-startup:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python-version: ["3.11"]
+    runs-on: ${{ matrix.os }}
+    env:
+      # Run the bun installed below, not a copy Reflex downloads itself.
+      REFLEX_USE_SYSTEM_BUN: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-tags: true
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup_build_env
+        with:
+          python-version: ${{ matrix.python-version }}
+          run-uv-sync: true
+      - name: Read the Bun version Reflex pins
+        id: bun
+        run: |
+          version=$(uv run python -c 'from reflex_base.constants import Bun; print(Bun.VERSION)')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ steps.bun.outputs.version }}
+      - name: Install outdated Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 20
+      - name: Report runtime versions
+        run: |
+          uv run python --version
+          echo "bun $(bun --version) at $(command -v bun)"
+          echo "node $(node --version) at $(command -v node)"
+          uname -a
+      - name: Run Nodeless and Outdated-Node Integration Tests
+        env:
+          REQUIRE_BUN_NODELESS_TEST: "true"
+        run: |
+          uv run pytest tests/integration/test_nodeless_frontend.py -rs -v --junitxml=test-results.xml
+          uv run python -c "import xml.etree.ElementTree as ET; root = ET.parse('test-results.xml').getroot(); skipped = root.findall('.//testcase/skipped'); assert not skipped, f'{len(skipped)} test(s) were skipped'"
+
+  # The one status check the branch rules require from this workflow. Naming the
+  # jobs above directly does not survive: check names follow the matrix and the
+  # display names, and a job that a filter skips must not block the merge.
+  integration-tests-gate:
+    needs:
+      [
+        changes,
+        example-counter-and-nba-proxy,
+        reflex-docs,
+        rx-shout-from-template,
+        reflex-docs-macos,
+        app-harness,
+        app-harness-playwright,
+        bun-only-startup,
+      ]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ci_gate
+        with:
+          needs: ${{ toJSON(needs) }}

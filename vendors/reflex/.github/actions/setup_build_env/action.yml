@@ -1,0 +1,67 @@
+# Entry conditions:
+# - `setup/checkout` has already happened
+# - working dir is the root directory of your project (e.g. `reflex/`).
+# - You have a `uv.lock` file in the root directory of your project
+# - You have a `pyproject.toml` file in the root directory of your project
+#
+# Exit conditions:
+# - Python of version `python-version` is ready to be invoked as `python`.
+# - If `run-uv-sync` is true, deps as defined in `pyproject.toml` will have been installed into the venv at `create-venv-at-path`.
+
+name: "Setup Reflex build environment"
+description: "Sets up Python, install uv (cached), install project deps (cached)"
+inputs:
+  python-version:
+    description: "Python version setup"
+    required: true
+  run-uv-sync:
+    description: "Whether to run uv sync on current dir"
+    required: false
+    default: false
+  install-bun:
+    description: "Install the pinned Bun binary for Linux x64 glibc app harness runners"
+    required: false
+    default: false
+  working-directory:
+    description: "Directory to run uv sync from. Defaults to the repo root."
+    required: false
+    default: "."
+  create-venv-at-path:
+    description: "Path to venv (if uv sync is enabled)"
+    required: false
+    default: ".venv"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Install UV
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        python-version: ${{ inputs.python-version }}
+        enable-cache: true
+        prune-cache: false
+        activate-environment: true
+        cache-dependency-glob: "uv.lock"
+        working-directory: ${{ inputs.working-directory }}
+    - name: Setup Node
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 22
+    - name: Install Dependencies
+      if: inputs.run-uv-sync == 'true'
+      run: uv sync
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+    # Lock the platform binary directly so npm verifies its integrity without
+    # running the bun wrapper's postinstall or its fallback downloader.
+    - name: Install pinned Bun from npm
+      if: inputs.install-bun == 'true'
+      working-directory: ${{ inputs.working-directory }}
+      shell: bash
+      run: |
+        version=$(uv run --frozen python -c 'from reflex_base.constants import Bun; print(Bun.VERSION)')
+        npm ci --prefix "$GITHUB_ACTION_PATH/bun" --ignore-scripts --no-audit --no-fund
+        bin="$GITHUB_ACTION_PATH/bun/node_modules/@oven/bun-linux-x64/bin"
+        test "$("$bin/bun" --version)" = "$version"
+        echo "$bin" >> "$GITHUB_PATH"
+        echo "REFLEX_USE_SYSTEM_BUN=1" >> "$GITHUB_ENV"
