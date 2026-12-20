@@ -92,6 +92,12 @@ struct Conn(Movable):
                 out.append(buf[i])
         return out^
 
+    def pending(mut self) -> Int:
+        """Bytes already decrypted and buffered inside TLS (the socket may look idle while this is > 0)."""
+        if self.tls and self.ssl != 0:
+            return Int(self.lib.call["SSL_pending", Int32](self.ssl))
+        return 0
+
     def close(mut self):
         if self.tls and self.ssl != 0:
             _ = self.lib.call["SSL_shutdown", Int32](self.ssl)

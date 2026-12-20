@@ -20,10 +20,21 @@ Switching is configuration only: the app reads `CONVEX_URL` (Python and browser)
 
 Status: the compose file and env template are untested (no Docker in the authoring sandbox). `scripts/e2e.sh` covers the same code path against the anonymous local backend and is the CI check for it.
 
-## Native engine roadmap (#15)
-A Mojo engine that talks to a self-hosted Convex backend directly. Done so far: `native/net.mojo` (libc TCP + HTTP/1.0 POST) and `native/query_spike.mojo` call `/api/query` from Mojo with no Python or Node in the path; `scripts/native_spike.sh` proves it against a real local backend. Next, in order:
-1. JSON codec for Convex values (`convex-orm/core/value.mojo` already has the value model) and typed `query`/`mutation` calls via `/api/query` and `/api/mutation`, with a bearer token for auth.
-2. Sync protocol client: a websocket (RFC 6455 framing over the same sockets) speaking Convex's `Connect` / `ModifyQuerySet` / `Transition` messages, giving live subscriptions with row-level diffs (#8).
-3. Python binding of the engine (convex-orm already builds a Mojo shared library for codegen), so Reflex can use it as `convex_orm.runtime`'s transport.
-4. Benchmark against the Rust client (#14) to decide where native wins.
-Constraints: plain HTTP only (self-hosted without TLS, or behind a local proxy); IPv4 literals only until a resolver is added.
+## Native engine (#15)
+`native/` is a Mojo client for Convex's sync protocol. It speaks to both Convex Cloud (TLS through OpenSSL loaded at runtime, DNS via libc) and a self-hosted backend (plain `ws://`).
+
+| File | What |
+|---|---|
+| `net.mojo`, `conn.mojo` | libc sockets, DNS, optional TLS with certificate and hostname verification |
+| `ws.mojo` | RFC 6455 client: handshake, masked frames, ping/pong, fragmentation |
+| `json.mojo` | JSON parser/writer (`test_json.mojo`) |
+| `sync.mojo` | `Connect`, `Authenticate` (JWT), `ModifyQuerySet`, `Mutation`, `Transition` handling; random session id per client |
+| `pybridge.mojo` + `convex_native.py` | Python extension `convexnative` and an asyncio client (`watch`, `query`, `mutation`) that registers the socket fd with the event loop |
+
+Build and test: `scripts/build_native.sh`; `rwx sandbox exec -- bash scripts/native_sync.sh` runs the JSON tests, a websocket spike, and `native/test_client.py` against a real local backend.
+
+Measured against Convex Cloud from the same machine (`scripts/bench/`, 100 iterations, p50): mutation round trip 32 ms through the Mojo client vs 46 ms through the Node JS client; mutation + subscription update 39 ms vs 54 ms. The JS numbers are Node, not a browser.
+
+Gotcha found on the way: Convex deduplicates mutations per (session id, request id), so a client that reuses a session id gets old results replayed.
+
+Still open: wiring `NativeClient` in as the transport for `convex_orm`'s `Database` (Reflex's Python side), mutations as a signed-in user against the deployed app (needs the gated functions deployed), row-level deltas (#8), and the self-host compose file, which is untested.

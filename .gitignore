@@ -101,3 +101,4 @@ ci/.venv
 __pycache__/
 *.pyc
 reflex.lock/
+native/convexnative.so

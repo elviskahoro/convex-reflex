@@ -1,9 +1,32 @@
 """Convex sync-protocol client: Connect, subscribe to queries, call mutations, read Transitions."""
 from ws import WebSocket
+from std.ffi import external_call
+from std.time import perf_counter_ns
 from json import parse, quote, Doc, J_NULL, J_OBJ
 
 
-struct SyncClient(Movable):
+def new_session_id() -> String:
+    """Random UUIDv4 text. The server dedups mutations per (session, request id), so it must differ per client."""
+    var seed = UInt64(perf_counter_ns()) ^ (UInt64(Int(external_call["getpid", Int32]())) << 32) ^ UInt64(0x9E3779B97F4A7C15)
+    var hexd = "0123456789abcdef".as_bytes()
+    var out = List[UInt8]()
+    for i in range(36):
+        if i == 8 or i == 13 or i == 18 or i == 23:
+            out.append(45)
+            continue
+        seed ^= seed << 13
+        seed ^= seed >> 7
+        seed ^= seed << 17
+        var nib = Int(seed & 15)
+        if i == 14:
+            nib = 4
+        elif i == 19:
+            nib = 8 | (nib & 3)
+        out.append(hexd[nib])
+    return String(unsafe_from_utf8=out)
+
+
+struct SyncClient(Movable, Writable):
     var ws: WebSocket
     var query_version: Int
     var next_query_id: Int
@@ -14,7 +37,7 @@ struct SyncClient(Movable):
         self.query_version = 0
         self.next_query_id = 0
         self.next_request_id = 0
-        self.ws.send_text('{"type":"Connect","sessionId":"6f1b7c3a-0d2e-4a5b-9c8d-1e2f3a4b5c6d","connectionCount":0,"lastCloseReason":"InitialConnect","clientTs":0}')
+        self.ws.send_text('{"type":"Connect","sessionId":"' + new_session_id() + '","connectionCount":0,"lastCloseReason":"InitialConnect","clientTs":0}')
 
     def authenticate(mut self, jwt: String, identity_version: Int = 0) raises:
         self.ws.send_text('{"type":"Authenticate","tokenType":"User","value":' + quote(jwt) + ',"baseVersion":' + String(identity_version) + "}")
@@ -39,6 +62,12 @@ struct SyncClient(Movable):
         self.next_request_id += 1
         self.ws.send_text('{"type":"Mutation","requestId":' + String(rid) + ',"udfPath":' + quote(udf_path) + ',"args":[' + args_json + "]}")
         return rid
+
+    def write_to[W: Writer](self, mut w: W):
+        w.write("SyncClient")
+
+    def write_repr_to[W: Writer](self, mut w: W):
+        w.write("SyncClient()")
 
     def recv(mut self) raises -> Tuple[Doc, Int]:
         """Next server message as (doc, root); skips nothing, callers dispatch on `type`."""

@@ -11,7 +11,7 @@ if ! command -v node >/dev/null; then curl -fsSL https://nodejs.org/dist/v22.11.
 CORE=vendors/convex-orm/core
 [ -d $CORE/.venv ] || { uv venv -q $CORE/.venv && . $CORE/.venv/bin/activate && uv pip install -q --prerelease=allow mojo --index-url https://whl.modular.com/nightly/simple/ --extra-index-url https://pypi.org/simple --index-strategy unsafe-best-match; }
 . $CORE/.venv/bin/activate
-( cd native && mojo run -I . test_json.mojo && mojo build -I . sync_spike.mojo -o /tmp/sync_spike )
+( cd native && mojo run -I . test_json.mojo && mojo build -I . sync_spike.mojo -o /tmp/sync_spike ) && bash scripts/build_native.sh
 W=/tmp/convexsync; rm -rf $W; mkdir -p $W/convex; cd $W
 printf '{"name":"s","private":true,"dependencies":{"convex":"^1.17.0"}}' > package.json
 npm install --silent 2>&1 | tail -1
@@ -23,4 +23,5 @@ for i in $(seq 1 60); do grep -q "functions ready\|✖" dev.log && break; sleep 
 grep -q "functions ready" dev.log || { tail -10 dev.log; exit 2; }
 URL=$(grep -h '^CONVEX_URL' .env.local | head -1 | cut -d= -f2- | tr -d '"'); HP=${URL#http://}
 /tmp/sync_spike "${HP%%:*}" "${HP##*:}"
+CONVEX_URL="$URL" python3 $ROOT/native/test_client.py
 pkill -f "[c]onvex dev" || true; pkill -f "[c]onvex-local-backend" || true
