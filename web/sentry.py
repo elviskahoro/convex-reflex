@@ -3,6 +3,7 @@
 Everything is a no-op unless `SENTRY_DSN` is set, so the template runs unchanged without Sentry.
 
 - `init_sentry()`: initialises `sentry-sdk` (call once at import time, before `rx.App`).
+- `backend_exception_handler` / `frontend_exception_handler`: pass to `rx.App(...)` so Reflex event-handler errors reach Sentry.
 - `head_components()`: a browser SDK loader + init script for `rx.App(head_components=...)`.
 
 Env vars: `SENTRY_DSN` (required to enable), `SENTRY_ENVIRONMENT`, `SENTRY_RELEASE`,
@@ -40,6 +41,28 @@ def init_sentry() -> bool:
 
     sentry_sdk.init(dsn=dsn, **_common())
     return True
+
+
+def backend_exception_handler(exception: Exception):
+    """Reflex swallows event-handler errors, so report them here, then run Reflex's default (toast + log)."""
+    from reflex.app import default_backend_exception_handler
+
+    if _dsn():
+        import sentry_sdk
+
+        sentry_sdk.capture_exception(exception)
+    return default_backend_exception_handler(exception)
+
+
+def frontend_exception_handler(exception: Exception) -> None:
+    """Errors the browser's React error boundary reports to the backend."""
+    from reflex.app import default_frontend_exception_handler
+
+    if _dsn():
+        import sentry_sdk
+
+        sentry_sdk.capture_exception(exception)
+    default_frontend_exception_handler(exception)
 
 
 def head_components() -> list[rx.Component]:
