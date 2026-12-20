@@ -18,7 +18,7 @@
 ## Partner evidence
 
 - **Convex:** tasks table and functions generated from a Python model, called from Reflex events, with a live subscription (`convex/schema.ts`, `convex/generated.ts`, `web/tasks_model.py`, `web/services/convex_backend.py`)
-- **WorkOS:** AuthKit sign-in: server routes, sealed-cookie verification in Python, account and signed-out pages (`web/components/auth/workos.py`, `web/pages/account/page.py`, `web/web.py`)
+- **WorkOS:** week-one prototyping in the bristol-ventures monorepo (`projects/reflex-workos/overlay/`, live probes and reports under `projects/`); AuthKit sign-in here: server routes, sealed-cookie verification in Python, account and signed-out pages (`web/components/auth/workos.py`, `web/pages/account/page.py`, `web/web.py`)
 
 ## Log
 
@@ -32,6 +32,61 @@ Python gateway with a live subscription. Build Break week one (from 2026-12-14) 
 into WorkOS support for Reflex and into designing a more native Python integration with
 Convex, a Python ORM (convex-orm). Its history before 2026-10-17 is in the original
 repo, not here.
+
+Paths in the WorkOS entries below (`projects/…`, `.rwx/…`, `.mcp.json`) are in the bristol-ventures monorepo (https://github.com/SanhedrinTech/bristol-ventures), where this exploration was done in the same week.
+
+### 2026-12-16 - af33c96
+Added the WorkOS MCP server to the project MCP config (`.mcp.json`). This is
+build tooling for the coding agent, not app code.
+
+### 2026-12-16 - 2051490
+First WorkOS prototype: a standalone Reflex app with WorkOS AuthKit sign-in,
+`projects/reflex-workos/` (with its own `NOTES.md`), built next to a Clerk twin
+(`projects/reflex-clerk/`) so both could be compared. Added the first
+`projects/COMPARISON-reflex-clerk-vs-workos.md`. The `web/auth.py` in the later
+overlay (about 100 lines) comes from this commit. Commit title is "Set up Clerk in a
+Next.js (Pages) app (#64)" but it carries both Reflex apps.
+
+### 2026-12-17 - 463403d
+Rebuilt those two standalone Reflex apps as thin overlays on the
+reflex-starter-template submodule (`projects/reflex-workos/`, `projects/reflex-clerk/`).
+The WorkOS overlay owns four routes (`/auth/login`, `/auth/callback`, `/auth/logout`,
+`/logged-out`) and verifies the sealed session cookie in Python
+(`projects/reflex-workos/overlay/web/auth.py`). Added live tests, fixed WorkOS
+identity parsing (`2b31a83`) and recorded a WorkOS staging gate probe (`5afb5c3`).
+
+### 2026-12-17 - 3d90d81
+Verified the WorkOS hosted login and the cookie-over-websocket path in headless
+Chrome (`overlay/scripts/e2e_hosted_login.py`, `e2e_cookie.py`). Preview apps on
+Vercel and RWX handled real GitHub and Google sign-ins, with the redirect URI pinned
+to https (`731c6f5`). Fixed sign-out: logout now ends the AuthKit session, with a
+`/logged-out` page, and full-page redirects replace Reflex client-router links, which
+404 on server routes (`b21de07`, `afc17c7`, `overlay/scripts/e2e_logout.py`).
+RWX pipelines run the overlay tests (`.rwx/reflex-auth-overlays.yml`,
+`.rwx/reflex-auth-preview.yml`).
+
+### 2026-12-17 - c307908
+Probed WorkOS features live against staging: users, MFA (TOTP), organizations,
+roles, sessions, tokens, API keys, webhooks, then batch 2 with import, password
+change, Vault, audit logs, JWKS and domains (`3dcbd52`, `c6710f6`,
+`overlay/tests/test_features.py`, `test_features2.py`, `.rwx/reflex-auth-live.yml`).
+Measured code size, bundle size and verification time (0.05 to 0.13 s with identity in
+the sealed cookie), and wrote `projects/REPORT-clerk-vs-workos.md`
+(`d89c4b3`) with `projects/COMPARISON-reflex-clerk-vs-workos.md`.
+
+### 2026-12-17 - c7bb5f2
+Interim recommendation: WorkOS AuthKit as the default for Reflex because auth stays
+server-owned with no client dependency, and the free tier is 1M MAU
+(`projects/REPORT-reflex-recommendation.md`).
+
+### 2026-12-18 - 4da9fe3
+Tested WorkOS credentials for agents: M2M works, negative cases, token exchange,
+`client_api` token claims, org API key permissions, discovery, key delete
+(`b73e813`, `10b1118`, `d7b5f17`, `fa53ae3`, `overlay/tests/test_agent.py`). Also audit
+trail (WorkOS passes), webhooks and events for agent triggers, rate limits and
+management coverage (`fe05590`, `aa57943`, `72eee43`). The recommendation was
+strengthened. Added a cleanup script for probe data in WorkOS staging (`3b0ed45`) and
+wrote the traps and learnings into `projects/AUTH-OVERLAYS-NOTES.md`.
 
 ### 2026-12-18
 Replaced the hand-written Convex functions with a Python model (`web/tasks_model.py`:
@@ -47,5 +102,4 @@ Moved the demo into its own public repo. Merged the Reflex starter components an
 design (`web/components/`, `assets/globals.css`) into `web/` and added WorkOS AuthKit:
 `/auth/login`, `/auth/callback`, `/auth/logout`, `/account`, `/logged-out`, with offline
 tests (`web/components/auth/`, `web/pages/account/`, `tests/test_auth.py`). Upgraded
-Reflex to 0.10.1. The WorkOS design and live probes (MFA, organizations, API keys, agent
-credentials, a Clerk comparison) were done earlier in the bristol-ventures monorepo.
+Reflex to 0.10.1. The WorkOS design and live probes are logged above (12-16 to 12-18).
