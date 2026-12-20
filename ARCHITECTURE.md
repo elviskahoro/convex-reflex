@@ -35,7 +35,11 @@ Other crates worth knowing:
 - **Versus Firebase:** real serializable transactions and relational-style document references. The backend can be self-hosted.
 - **Cost:** server functions must be TS/JS. Python is client-only (no Python functions). The query model is Convex's own, not SQL.
 
-## Reflex fit (implemented in this project)
+## Baseline: browser-direct reads
+
+Live data flows Convex → browser with no Python hop. `ConvexLive` (`web/components/convex_live.py`, `assets/convex_live.jsx`) wraps the Convex JS client: it subscribes to a generated query from the browser and writes each result into a Reflex `ClientStateVar`, which Reflex components render. Reflex state keeps only session/UI concerns and (for now) mutations. The Python `Database.watch` path remains for server-side consumers. The sections below describe the earlier Python-subscription design.
+
+## Reflex fit (original design, Python-subscribed)
 
 ```
 Browser ⟷ Reflex (websocket) ⟷ rx.State events

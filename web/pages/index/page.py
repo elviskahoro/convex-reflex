@@ -1,117 +1,42 @@
 """Task manager demo: Reflex UI, Convex backend.
 
-Every piece of data on this page lives in Convex. Reflex state events are
-thin pass-throughs to Convex queries/mutations (see `web/services`), and a
-background task subscribes to the `list_tasks` program so edits made anywhere — another
-browser tab, the Convex dashboard, `npx convex run` — appear here live.
+Every piece of data on this page lives in Convex. Reads are live subscriptions opened by the browser directly
+against Convex (`ConvexLive`), so no Python process sits in the data path; Reflex state events are thin
+pass-throughs to Convex mutations (see `web/services`).
 """
 
 from __future__ import annotations
 
-import asyncio
+import os
 from typing import Any
 
 import reflex as rx
-from pydantic import BaseModel
+from reflex.experimental.client_state import ClientStateVar
 
+from web.components.convex_live import ConvexLive
 from web.services import (
     is_configured,
     tasks_add,
     tasks_clear_completed,
-    tasks_counts,
-    tasks_list,
     tasks_remove,
     tasks_toggle,
-    watch_counts,
-    watch_tasks,
 )
 
 
-class Task(BaseModel):
-    """Client-side shape of a Convex `tasks` document."""
-
-    id: str
-    text: str
-    is_completed: bool
-
-
-def _to_task(doc: dict[str, Any]) -> Task:
-    return Task(
-        id=doc["_id"],
-        text=doc["text"],
-        is_completed=doc["is_completed"],
-    )
-
-
 class IndexState(rx.State):
-    tasks: list[Task] = []
+    """Server-side state is only session/UI concerns and mutations. Live data never touches it: the browser
+    subscribes to Convex directly (`ConvexLive` + client state vars below)."""
+
     new_task_text: str = ""
-    total: int = 0
-    completed: int = 0
-    remaining: int = 0
     error: str = ""
     convex_configured: bool = True
-    live: bool = False
+    convex_url: str = ""
 
     @rx.event
     async def load(self):
-        """on_load: fetch initial data, then start the live subscription."""
+        """on_load: tell the browser which Convex deployment to subscribe to."""
         self.convex_configured = is_configured()
-        if not self.convex_configured:
-            return
-        await self._refresh()
-        yield IndexState.watch_tasks
-        yield IndexState.watch_counts
-
-    async def _refresh(self) -> None:
-        """Fallback read when the live watcher is not running: list and counts in one concurrent round."""
-        try:
-            docs, (remaining, completed) = await asyncio.gather(tasks_list(), tasks_counts())
-        except Exception as exc:  # noqa: BLE001 — surface any Convex failure in the UI
-            self.error = f"Convex error: {exc}"
-            return
-        self._apply(docs)
-        self._set_counts(remaining, completed)
-        self.error = ""
-
-    def _apply(self, docs: list[dict[str, Any]]) -> None:
-        self.tasks = [_to_task(d) for d in docs]
-
-    def _set_counts(self, remaining: int, completed: int) -> None:
-        """Totals come from the maintained Convex aggregate, not from the (page-limited) list."""
-        self.remaining = remaining
-        self.completed = completed
-        self.total = remaining + completed
-
-    @rx.event(background=True)
-    async def watch_counts(self):
-        try:
-            async for remaining, completed in watch_counts():
-                async with self:
-                    self._set_counts(remaining, completed)
-        except Exception:  # noqa: BLE001 — subscription failed / server shutdown
-            pass
-
-    @rx.event(background=True)
-    async def watch_tasks(self):
-        """Stream Convex pushes for `tasks:list` into this session's state.
-
-        Uses `Database.watch` (`web/convex_orm/runtime.py`): one real Convex
-        subscription shared by every session, duplicate pushes dropped, consumed
-        with `async for` (the subscription's `__anext__` suspends on the event
-        loop — never use the sync `next()`, which holds the GIL).
-        """
-        async with self:
-            self.live = True
-        try:
-            async for result in watch_tasks():
-                async with self:
-                    self._apply(result["rows"])
-        except Exception:  # noqa: BLE001 — subscription failed / server shutdown
-            pass
-        finally:
-            async with self:
-                self.live = False
+        self.convex_url = os.getenv("CONVEX_URL", "") if self.convex_configured else ""
 
     @rx.event
     async def add_task(self, form_data: dict):
@@ -123,46 +48,57 @@ class IndexState(rx.State):
         except Exception as exc:  # noqa: BLE001
             self.error = f"Convex error: {exc}"
             return
+        self.error = ""
         self.new_task_text = ""
-        if not self.live:
-            await self._refresh()
 
     @rx.event
     async def toggle_task(self, task_id: str):
         await tasks_toggle(task_id)
-        if not self.live:
-            await self._refresh()
 
     @rx.event
     async def remove_task(self, task_id: str):
         await tasks_remove(task_id)
-        if not self.live:
-            await self._refresh()
 
     @rx.event
     async def clear_completed(self):
         await tasks_clear_completed()
-        if not self.live:
-            await self._refresh()
 
 
-def task_row(task: Task) -> rx.Component:
+# Live Convex data, held in the browser (React state) and fed straight from Convex subscriptions.
+TASKS = ClientStateVar.create("convex_tasks", [])
+OPEN = ClientStateVar.create("convex_open", 0)
+DONE = ClientStateVar.create("convex_done", 0)
+
+
+def live_data() -> rx.Component:
+    """Browser-side subscriptions (no Python in the path). Rendered once the deployment URL is known."""
+    return rx.cond(
+        IndexState.convex_url != "",
+        rx.fragment(
+            ConvexLive.create(url=IndexState.convex_url, fn="generated:list_tasks", on_data=lambda r: TASKS.set_value(r.to(dict[str, Any])["rows"])),
+            ConvexLive.create(url=IndexState.convex_url, fn="generated:open_count", on_data=lambda r: OPEN.set_value(r)),
+            ConvexLive.create(url=IndexState.convex_url, fn="generated:done_count", on_data=lambda r: DONE.set_value(r)),
+        ),
+    )
+
+
+def task_row(task: rx.Var) -> rx.Component:
     return rx.hstack(
         rx.checkbox(
-            checked=task.is_completed,
-            on_change=lambda _checked: IndexState.toggle_task(task.id),
+            checked=task["is_completed"],
+            on_change=lambda _checked: IndexState.toggle_task(task["_id"]),
             size="3",
         ),
         rx.text(
-            task.text,
+            task["text"],
             size="4",
-            text_decoration=rx.cond(task.is_completed, "line-through", "none"),
-            color=rx.cond(task.is_completed, "var(--gray-9)", "var(--gray-12)"),
+            text_decoration=rx.cond(task["is_completed"], "line-through", "none"),
+            color=rx.cond(task["is_completed"], "var(--gray-9)", "var(--gray-12)"),
             flex="1",
         ),
         rx.icon_button(
             rx.icon("trash-2", size=16),
-            on_click=IndexState.remove_task(task.id),
+            on_click=IndexState.remove_task(task["_id"]),
             variant="ghost",
             color_scheme="red",
             size="2",
@@ -201,15 +137,13 @@ def setup_notice() -> rx.Component:
 
 def page() -> rx.Component:
     return rx.container(
+        TASKS, OPEN, DONE,
+        live_data(),
         rx.color_mode.button(position="top-right"),
         rx.vstack(
             rx.hstack(
                 rx.heading("Tasks", size="8"),
-                rx.badge(
-                    rx.cond(IndexState.live, "live · convex", "convex"),
-                    color_scheme=rx.cond(IndexState.live, "green", "gray"),
-                    variant="soft",
-                ),
+                rx.badge("live · convex", color_scheme="green", variant="soft"),
                 align="center",
                 spacing="3",
             ),
@@ -230,9 +164,9 @@ def page() -> rx.Component:
                 ),
             ),
             rx.hstack(
-                stat("total", IndexState.total),
-                stat("done", IndexState.completed),
-                stat("remaining", IndexState.remaining),
+                stat("total", OPEN.value.to(int) + DONE.value.to(int)),
+                stat("done", DONE.value),
+                stat("remaining", OPEN.value),
                 spacing="7",
                 padding="0.5em 0",
             ),
@@ -252,12 +186,12 @@ def page() -> rx.Component:
                 width="100%",
             ),
             rx.vstack(
-                rx.foreach(IndexState.tasks, task_row),
+                rx.foreach(TASKS.value.to(list[dict[str, Any]]), task_row),
                 width="100%",
                 spacing="1",
             ),
             rx.cond(
-                IndexState.completed > 0,
+                DONE.value > 0,
                 rx.button(
                     "Clear completed",
                     on_click=IndexState.clear_completed,
