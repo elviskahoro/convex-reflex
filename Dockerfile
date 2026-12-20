@@ -1,3 +1,14 @@
+# Build the forked convex-py (Rust, PyO3) against the forked convex-rs into a musl wheel.
+FROM python:3.11-alpine AS convex-py-builder
+RUN apk add --no-cache bash curl gcc musl-dev linux-headers openssl-dev openssl-libs-static perl make
+ENV PATH=/root/.cargo/bin:$PATH
+RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain nightly-2026-06-28
+RUN pip install --no-cache-dir maturin
+COPY vendors/convex-rs /build/convex-rs
+COPY vendors/convex-py /build/convex-py
+WORKDIR /build/convex-py
+RUN maturin build --release -o /wheels
+
 FROM python:3.11-alpine
 
 WORKDIR /app
@@ -13,6 +24,10 @@ COPY pyproject.toml uv.lock ./
 RUN pip install --no-cache-dir uv && \
     uv sync --frozen --no-dev && \
     apk del .build-deps
+
+# Swap PyPI convex for the forked wheel.
+COPY --from=convex-py-builder /wheels /wheels
+RUN uv pip install --python .venv/bin/python --reinstall --no-deps /wheels/*.whl
 
 COPY . .
 

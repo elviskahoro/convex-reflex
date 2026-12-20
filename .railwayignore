@@ -18,7 +18,7 @@ web/.reflex
 # Preview build test
 
 vendors/convex-backend
-vendors/convex-py
-vendors/convex-rs
 vendors/convex-orm/core
 vendors/convex-orm/probes
+vendors/convex-py/target
+vendors/convex-rs/target
