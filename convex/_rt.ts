@@ -22,6 +22,9 @@ const cmpNum = (a: number, b: number) => {
   if (a === b) return a === 0 ? (Object.is(a, b) ? 0 : Object.is(a, -0) ? -1 : 1) : 0;
   return a < b ? -1 : 1;
 };
+/** Date.now() is fixed for the whole function execution in Convex, so repeated calls agree. */
+export const now = () => Date.now();
+
 export function cmp(a: any, b: any): number {
   const ra = RANK(a), rb = RANK(b);
   if (ra !== rb) return ra < rb ? -1 : 1;
@@ -54,6 +57,8 @@ export const bool = (x: any): boolean => { if (typeof x !== "boolean") throw new
 export const str = (x: any): string => { if (typeof x !== "string") throw new Error("type: concat expects strings"); return x; };
 export const min = (a: number, b: number) => (a < b ? a : b);
 export const max = (a: number, b: number) => (a > b ? a : b);
+export const lower = (s: string): string => s.replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32));
+export const upper = (s: string): string => s.replace(/[a-z]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 32));
 export const doc = (d: any) => { if (d === undefined || d === null) throw new Error("runtime: missing document"); return d; };
 export function rows(found: any[], take: number): any[] & { __more?: boolean } {
   const out: any = found.slice(0, take);

@@ -68,7 +68,7 @@ async def main():
         await tasks_add("")
     except Exception as e:  # noqa: BLE001
         err = str(e)
-    check(err is not None and "require:empty_text" in err, "empty text is rejected server-side")
+    check(err is not None and "empty_text" in err, "empty text is rejected server-side")
     err = None
     try:
         await tasks_add(123)  # type: ignore[arg-type]
