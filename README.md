@@ -73,6 +73,10 @@ uv run reflex run       # http://localhost:3000
 
 Automated check (RWX sandbox): `rwx sandbox exec -- bash projects/convex-reflex/scripts/e2e.sh` starts an anonymous local backend and exercises every service call, the live watcher, and the page imports.
 
+## Sentry (optional)
+
+Set `SENTRY_DSN` (see `.env.local.example`) to report errors from the Python backend, Reflex event handlers and the browser. Unset, it does nothing. Wiring lives in `web/sentry.py`; tests in `tests/test_sentry.py`.
+
 ## Try the live sync
 
 With the app open, run:
