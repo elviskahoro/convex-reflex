@@ -26,11 +26,13 @@ class ConvexLive(rx.Component):
     fn: rx.Var[str]
     args: rx.Var[dict[str, Any]] = {}  # type: ignore[assignment]
     on_data: EventHandler[passthrough_event_spec(Any)]
+    on_error: EventHandler[passthrough_event_spec(str)]
 
 
-def convex_mutation(url: rx.Var, fn: str, **args: Any) -> rx.event.EventSpec:
+def convex_mutation(url: rx.Var, fn: str, repeat_while: bool = False, **args: Any) -> rx.event.EventSpec:
     """Client-side event: run Convex mutation `fn` from the browser (never reaches the Python server).
 
-    Argument values may be Vars (e.g. a row field in `rx.foreach`)."""
-    call = rx.Var("window.convexCall").to(FunctionVar).call(url, fn, rx.Var.create(args))
+    Argument values may be Vars (e.g. a row field in `rx.foreach`). `repeat_while=True` re-runs the mutation while it
+    returns truthy (batched deletes returning `has_more`)."""
+    call = rx.Var("window.convexCall").to(FunctionVar).call(url, fn, rx.Var.create(args), repeat_while)
     return rx.run_script(call)

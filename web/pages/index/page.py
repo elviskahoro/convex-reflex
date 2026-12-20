@@ -1,8 +1,8 @@
 """Task manager demo: Reflex UI, Convex backend.
 
 Every piece of data on this page lives in Convex. Reads are live subscriptions opened by the browser directly
-against Convex (`ConvexLive`), so no Python process sits in the data path; Reflex state events are thin
-pass-throughs to Convex mutations (see `web/services`).
+against Convex (`ConvexLive`), so no Python process sits in the data path. Mutations run from the browser too
+(`convex_mutation`). Reflex state only tells the browser which deployment to use.
 """
 
 from __future__ import annotations
@@ -14,21 +14,13 @@ import reflex as rx
 from reflex.experimental.client_state import ClientStateVar
 
 from web.components.convex_live import ConvexLive, convex_mutation
-from web.services import (
-    is_configured,
-    tasks_add,
-    tasks_clear_completed,
-    tasks_remove,
-    tasks_toggle,
-)
+from web.services import is_configured
 
 
 class IndexState(rx.State):
-    """Server-side state is only session/UI concerns and mutations. Live data never touches it: the browser
-    subscribes to Convex directly (`ConvexLive` + client state vars below)."""
+    """Server-side state holds only the deployment URL. Live data never touches it: the browser subscribes to
+    Convex directly (`ConvexLive` + client state vars below)."""
 
-    new_task_text: str = ""
-    error: str = ""
     convex_configured: bool = True
     convex_url: str = ""
 
@@ -38,36 +30,12 @@ class IndexState(rx.State):
         self.convex_configured = is_configured()
         self.convex_url = os.getenv("CONVEX_URL", "") if self.convex_configured else ""
 
-    @rx.event
-    async def add_task(self, form_data: dict):
-        text = str(form_data.get("text", "")).strip()
-        if not text:
-            return
-        try:
-            await tasks_add(text)
-        except Exception as exc:  # noqa: BLE001
-            self.error = f"Convex error: {exc}"
-            return
-        self.error = ""
-        self.new_task_text = ""
-
-    @rx.event
-    async def toggle_task(self, task_id: str):
-        await tasks_toggle(task_id)
-
-    @rx.event
-    async def remove_task(self, task_id: str):
-        await tasks_remove(task_id)
-
-    @rx.event
-    async def clear_completed(self):
-        await tasks_clear_completed()
-
 
 # Live Convex data, held in the browser (React state) and fed straight from Convex subscriptions.
 TASKS = ClientStateVar.create("convex_tasks", [])
 OPEN = ClientStateVar.create("convex_open", 0)
 DONE = ClientStateVar.create("convex_done", 0)
+ERROR = ClientStateVar.create("convex_error", "")
 
 
 def live_data() -> rx.Component:
@@ -75,7 +43,12 @@ def live_data() -> rx.Component:
     return rx.cond(
         IndexState.convex_url != "",
         rx.fragment(
-            ConvexLive.create(url=IndexState.convex_url, fn="generated:list_tasks", on_data=lambda r: TASKS.set_value(r.to(dict[str, Any])["rows"])),
+            ConvexLive.create(
+                url=IndexState.convex_url,
+                fn="generated:list_tasks",
+                on_data=lambda r: TASKS.set_value(r.to(dict[str, Any])["rows"]),
+                on_error=lambda e: ERROR.set_value(e),
+            ),
             ConvexLive.create(url=IndexState.convex_url, fn="generated:open_count", on_data=lambda r: OPEN.set_value(r)),
             ConvexLive.create(url=IndexState.convex_url, fn="generated:done_count", on_data=lambda r: DONE.set_value(r)),
         ),
@@ -137,7 +110,7 @@ def setup_notice() -> rx.Component:
 
 def page() -> rx.Component:
     return rx.container(
-        TASKS, OPEN, DONE,
+        TASKS, OPEN, DONE, ERROR,
         live_data(),
         rx.color_mode.button(position="top-right"),
         rx.vstack(
@@ -155,9 +128,9 @@ def page() -> rx.Component:
             ),
             rx.cond(~IndexState.convex_configured, setup_notice()),
             rx.cond(
-                IndexState.error != "",
+                ERROR.value.to(str) != "",
                 rx.callout(
-                    IndexState.error,
+                    ERROR.value,
                     icon="circle-x",
                     color_scheme="red",
                     width="100%",
@@ -194,7 +167,7 @@ def page() -> rx.Component:
                 DONE.value > 0,
                 rx.button(
                     "Clear completed",
-                    on_click=convex_mutation(IndexState.convex_url, "generated:clear_completed"),
+                    on_click=convex_mutation(IndexState.convex_url, "generated:clear_completed", repeat_while=True),
                     variant="soft",
                     color_scheme="gray",
                     size="2",

@@ -8,16 +8,16 @@
 - **Frontend:** Railway (Reflex, Docker + Caddy)
 - **Convex deployment:** https://confident-hippopotamus-920.convex.cloud
 - **Components:** none
-- **Partner stack:** convex, workos
-- **Convex features:** schema, indexes, queries, mutations, internal queries, internal mutations, realtime subscriptions
+- **Partner stack:** convex, workos, sentry
+- **Convex features:** schema, indexes, queries, mutations, internal queries, internal mutations, realtime subscriptions (browser-direct), maintained aggregates (count), argument validators, WorkOS JWT auth config (`ctx.auth`)
 - **Auth:** WorkOS
 - **AI models:** none
 - **Started:** 2026-12-14T00:00:00Z
-- **Last updated:** 2026-12-20T00:00:00Z
+- **Last updated:** 2026-12-20T20:00:00Z
 
 ## Partner evidence
 
-- **Convex:** tasks table and functions generated from a Python model, called from Reflex events, with a live subscription (`convex/schema.ts`, `convex/generated.ts`, `web/tasks_model.py`, `web/services/convex_backend.py`)
+- **Convex:** tasks table and functions generated from a Python model (`web/tasks_model.py`, convex-orm) and deployed to Convex cloud (`convex/schema.ts`, `convex/generated.ts`); the browser subscribes to them directly and runs mutations directly (`assets/convex_live.jsx`, `web/components/convex_live.py`); exact totals come from a maintained count aggregate; WorkOS JWT verification configured in `convex/auth.config.ts`
 - **WorkOS:** week-one prototyping in the bristol-ventures monorepo (`research/workos/overlay/`, reports in `research/workos/`); AuthKit sign-in here: server routes, sealed-cookie verification in Python, account and signed-out pages (`web/components/auth/workos.py`, `web/pages/account/page.py`, `web/web.py`)
 
 ## Log
@@ -112,3 +112,8 @@ Sentry secrets live in Infisical under `/convex-reflex` (envs `dev`, `prod`; key
 Sentry verified end to end against the live app (backend `CONVEX-REFLEX-1`, browser `CONVEX-REFLEX-2`). Found that Reflex swallows event-handler exceptions, so `web/sentry.py` now supplies `backend_exception_handler`/`frontend_exception_handler` that report to Sentry before running Reflex's defaults. Offline tests in `tests/test_sentry.py`.
 
 Sentry round 2: added a `/sentry-debug` page (only with `SENTRY_DEBUG_PAGE=1`) and drove it in headless Chrome. A raised Reflex event-handler error (`CONVEX-REFLEX-3`) and an uncaught browser error (`-4`) both reach Sentry. Reflex also forwards browser errors to the backend, which double-reported them (`-5`), so the Python frontend handler was removed. Release defaults to `RAILWAY_GIT_COMMIT_SHA`. Source map upload is still open.
+
+### 2026-12-20 (deploy + browser-direct)
+Deployed the Convex functions to Convex cloud and the Reflex app (Docker + Caddy) to Railway. Fixed a baked-in `localhost:8000` API URL in the exported frontend and a Caddy gap that never proxied `/auth/*` to the backend.
+
+Made browser-direct the baseline architecture: `ConvexLive` wraps the Convex JS client, subscribes to generated queries from the browser into Reflex `ClientStateVar`s, and mutations run from the browser too, so the Python server is off the data path (verified in headless Chrome: no websocket events to Python after load). Task totals use a maintained count aggregate. Added WorkOS JWT verification for Convex (`convex/auth.config.ts`, `/auth/token`) and `viewer()`/`auth=True` identity checks in convex-orm (anonymous calls rejected, `scripts/e2e_auth.sh`); enforcement on the tasks app is not enabled yet. Vendored forks of convex-backend, convex-py (with awaitable client calls) and convex-rs under `vendors/`; the Docker image builds the fork wheel.

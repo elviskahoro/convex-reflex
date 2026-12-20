@@ -28,28 +28,47 @@ function clientFor(url) {
   return clients.get(url);
 }
 
-export default function ConvexLive({ url, fn, args, onData }) {
+export default function ConvexLive({ url, fn, args, onData, onError }) {
   const argsKey = JSON.stringify(args ?? {});
   useEffect(() => {
     if (!url || !fn) return undefined;
     const unsubscribe = clientFor(url).onUpdate(
       makeFunctionReference(fn),
       JSON.parse(argsKey),
-      (result) => onData && onData(result),
-      (error) => console.error("convex subscription error", fn, error),
+      (result) => {
+        onError && onError("");
+        onData && onData(result);
+      },
+      (error) => {
+        console.error("convex subscription error", fn, error);
+        onError && onError(String(error));
+      },
     );
     return () => unsubscribe();
   }, [url, fn, argsKey]); // onData is intentionally not a dependency: it is a fresh closure every render
+  // Mutation failures (dispatched by window.convexCall) surface through onError too.
+  useEffect(() => {
+    if (!onError) return undefined;
+    const handler = (e) => onError(e.detail);
+    window.addEventListener("convex-error", handler);
+    return () => window.removeEventListener("convex-error", handler);
+  }, []);
   return null;
 }
 
-// Browser-direct writes: `window.convexCall(url, fn, args)` runs a Convex mutation from the tab (no Python hop).
+// Browser-direct writes: `window.convexCall(url, fn, args, repeatWhile)` runs a Convex mutation from the tab (no
+// Python hop). With `repeatWhile`, a truthy result re-runs it (batched deletes return `has_more`).
 if (typeof window !== "undefined") {
-  window.convexCall = (url, fn, args) =>
-    clientFor(url)
-      .mutation(makeFunctionReference(fn), args ?? {})
-      .catch((error) => {
-        console.error("convex mutation failed", fn, error);
-        window.dispatchEvent(new CustomEvent("convex-error", { detail: String(error) }));
-      });
+  window.convexCall = async (url, fn, args, repeatWhile) => {
+    try {
+      let again = true;
+      while (again) {
+        const result = await clientFor(url).mutation(makeFunctionReference(fn), args ?? {});
+        again = Boolean(repeatWhile && result);
+      }
+    } catch (error) {
+      console.error("convex mutation failed", fn, error);
+      window.dispatchEvent(new CustomEvent("convex-error", { detail: String(error) }));
+    }
+  };
 }
