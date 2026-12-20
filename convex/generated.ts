@@ -17,7 +17,6 @@ export const add_task = mutation({
   handler: async (ctx, { text: a_text, }: any) => {
     if (!rt.bool((rt.cmp(a_text, "") !== 0))) throw new Error("require:" + "empty_text");
     const id_d1 = await ctx.db.insert("tasks" as any, {"text": a_text, "is_completed": false, } as any);
-    const v_d1 = (await ctx.db.get(id_d1)) ?? undefined;
     return null;
   },
 });
