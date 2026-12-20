@@ -4,9 +4,19 @@ version = "0.1.0"
 description = "Demo: Reflex frontend with Convex as the primary backend"
 requires-python = ">=3.11"
 dependencies = [
-    "reflex==0.8.28.post1",
+    "reflex==0.10.1",
+    "reflex-components-core==0.10.1",
+    "workos>=10.9.0",
     "convex>=0.7.0",
     "python-dotenv>=1.0.0",
     # reflex.model needs sqlalchemy[asyncio]; sqlalchemy>=2.1 no longer pulls greenlet by default
     "greenlet>=3.0",
+    "pydantic>=2",
 ]
+
+[dependency-groups]
+dev = ["pytest>=9.0"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

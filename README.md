@@ -4,6 +4,14 @@ Demo/MVP of [Reflex](https://reflex.dev) using [Convex](https://convex.dev) as t
 
 The rule this repo demonstrates: **Reflex state events never own data — they call Convex.** All persistence, queries, and reactivity live in Convex functions (`convex/tasks.ts`); Reflex is the UI layer plus a thin Python service gateway (`web/services/convex_backend.py`).
 
+## WorkOS sign-in
+
+`web/` is the Reflex starter (components, design style, `globals.css`) with WorkOS AuthKit:
+`web/components/auth/` verifies the sealed session cookie in Python, `/auth/login`,
+`/auth/callback`, `/auth/logout` are server routes, and `/account` and `/logged-out` are the pages.
+Copy `.env.local.example` and set `WORKOS_API_KEY`, `WORKOS_CLIENT_ID`, `WORKOS_COOKIE_PASSWORD`.
+Offline check: `uv run pytest tests/test_auth.py`.
+
 ## Architecture
 
 ```
