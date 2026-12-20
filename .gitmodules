@@ -1,0 +1,9 @@
+[submodule "vendors/convex-backend"]
+	path = vendors/convex-backend
+	url = https://github.com/elviskahoro/convex-backend.git
+[submodule "vendors/convex-py"]
+	path = vendors/convex-py
+	url = https://github.com/elviskahoro/convex-py.git
+[submodule "vendors/convex-rs"]
+	path = vendors/convex-rs
+	url = https://github.com/elviskahoro/convex-rs.git
