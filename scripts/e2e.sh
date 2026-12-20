@@ -10,6 +10,8 @@ npm install --silent 2>&1 | tail -2
 uv sync -q --python 3.12
 pkill -f "[c]onvex dev" || true; pkill -f "[c]onvex-local-backend" || true; sleep 3
 export CONVEX_AGENT_MODE=anonymous CI=1
+# convex/auth.config.ts reads WORKOS_CLIENT_ID; a placeholder is enough for the local backend.
+npx convex env set WORKOS_CLIENT_ID e2e-placeholder >/dev/null 2>&1 || true
 rm -f dev.log; nohup npx convex dev > dev.log 2>&1 &
 for i in $(seq 1 120); do grep -q "functions ready\|✖" dev.log && break; sleep 2; done
 tail -8 dev.log
