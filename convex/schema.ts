@@ -6,4 +6,8 @@ export default defineSchema({
     text: v.string(),
     is_completed: v.boolean(),
   }).index("by_completed", ["is_completed"]),
+  agg_by_status: defineTable({
+    key: v.boolean(),
+    n: v.number(),
+  }).index("by_key", ["key"]),
 });

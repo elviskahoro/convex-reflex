@@ -17,9 +17,11 @@ from web.services import (
     is_configured,
     tasks_add,
     tasks_clear_completed,
+    tasks_counts,
     tasks_list,
     tasks_remove,
     tasks_toggle,
+    watch_counts,
     watch_tasks,
 )
 
@@ -58,6 +60,7 @@ class IndexState(rx.State):
             return
         await self._refresh()
         yield IndexState.watch_tasks
+        yield IndexState.watch_counts
 
     async def _refresh(self) -> None:
         try:
@@ -66,13 +69,29 @@ class IndexState(rx.State):
             self.error = f"Convex error: {exc}"
             return
         self._apply(docs)
+        try:
+            self._set_counts(*await tasks_counts())
+        except Exception:  # noqa: BLE001 — counts are refreshed by the live watcher
+            pass
         self.error = ""
 
     def _apply(self, docs: list[dict[str, Any]]) -> None:
         self.tasks = [_to_task(d) for d in docs]
-        self.total = len(self.tasks)
-        self.completed = sum(t.is_completed for t in self.tasks)
-        self.remaining = self.total - self.completed
+
+    def _set_counts(self, remaining: int, completed: int) -> None:
+        """Totals come from the maintained Convex aggregate, not from the (page-limited) list."""
+        self.remaining = remaining
+        self.completed = completed
+        self.total = remaining + completed
+
+    @rx.event(background=True)
+    async def watch_counts(self):
+        try:
+            async for remaining, completed in watch_counts():
+                async with self:
+                    self._set_counts(remaining, completed)
+        except Exception:  # noqa: BLE001 — subscription failed / server shutdown
+            pass
 
     @rx.event(background=True)
     async def watch_tasks(self):

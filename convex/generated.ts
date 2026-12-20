@@ -12,28 +12,80 @@ export const list_tasks = query({
   },
 });
 
+export const open_count = query({
+  args: { },
+  handler: async (ctx, { }: any) => {
+    const v_rows1 = rt.rows(await ctx.db.query("agg_by_status").withIndex("by_key", (q: any) => q.eq("key", false)).take(1 + 1), 1);
+    return rt.ret(((((v_rows1 as any)[0]?.["n"])) === undefined ? 0 : ((v_rows1 as any)[0]?.["n"])));
+    return null;
+  },
+});
+
+export const done_count = query({
+  args: { },
+  handler: async (ctx, { }: any) => {
+    const v_rows1 = rt.rows(await ctx.db.query("agg_by_status").withIndex("by_key", (q: any) => q.eq("key", true)).take(1 + 1), 1);
+    return rt.ret(((((v_rows1 as any)[0]?.["n"])) === undefined ? 0 : ((v_rows1 as any)[0]?.["n"])));
+    return null;
+  },
+});
+
 export const add_task = mutation({
   args: { text: v.string(), },
   handler: async (ctx, { text: a_text, }: any) => {
     if (!rt.bool((rt.cmp(a_text, "") !== 0))) throw new Error("require:" + "empty_text");
     const id_d1 = await ctx.db.insert("tasks" as any, {"text": a_text, "is_completed": false, } as any);
+    const v_agg1_g = false;
+    const v_agg1_p = 1;
+    let v_agg1_r: any = (await ctx.db.query("agg_by_status").withIndex("by_key", (q: any) => q.eq("key", v_agg1_g)).first()) ?? undefined;
+    if (v_agg1_r === undefined) {
+      const id_agg1_r = await ctx.db.insert("agg_by_status" as any, {"key": v_agg1_g, "n": 0, } as any);
+      v_agg1_r = await ctx.db.get(id_agg1_r);
+    }
+    await ctx.db.patch(rt.doc(v_agg1_r)._id, {"n": (rt.num((v_agg1_r as any)?.["n"]) + rt.num(v_agg1_p)), } as any);
     return null;
   },
 });
 
 export const toggle_task = mutation({
-  args: { id: v.string(), },
+  args: { id: v.id("tasks"), },
   handler: async (ctx, { id: a_id, }: any) => {
     const v_d1 = (await ctx.db.get(a_id as any)) ?? undefined;
+    const v_agg1_cur = (await ctx.db.get(rt.doc(v_d1)._id as any)) ?? undefined;
+    const v_agg1_og = (v_agg1_cur as any)?.["is_completed"];
+    const v_agg1_op = 1;
+    let v_agg1o_r: any = (await ctx.db.query("agg_by_status").withIndex("by_key", (q: any) => q.eq("key", v_agg1_og)).first()) ?? undefined;
+    if (v_agg1o_r === undefined) {
+      const id_agg1o_r = await ctx.db.insert("agg_by_status" as any, {"key": v_agg1_og, "n": 0, } as any);
+      v_agg1o_r = await ctx.db.get(id_agg1o_r);
+    }
+    await ctx.db.patch(rt.doc(v_agg1o_r)._id, {"n": (rt.num((v_agg1o_r as any)?.["n"]) + rt.num((rt.num(0) - rt.num(v_agg1_op)))), } as any);
+    const v_agg1_ng = (!rt.bool((v_d1 as any)?.["is_completed"]));
+    const v_agg1_np = 1;
+    let v_agg1n_r: any = (await ctx.db.query("agg_by_status").withIndex("by_key", (q: any) => q.eq("key", v_agg1_ng)).first()) ?? undefined;
+    if (v_agg1n_r === undefined) {
+      const id_agg1n_r = await ctx.db.insert("agg_by_status" as any, {"key": v_agg1_ng, "n": 0, } as any);
+      v_agg1n_r = await ctx.db.get(id_agg1n_r);
+    }
+    await ctx.db.patch(rt.doc(v_agg1n_r)._id, {"n": (rt.num((v_agg1n_r as any)?.["n"]) + rt.num(v_agg1_np)), } as any);
     await ctx.db.patch(rt.doc(v_d1)._id, {"is_completed": (!rt.bool((v_d1 as any)?.["is_completed"])), } as any);
     return null;
   },
 });
 
 export const remove_task = mutation({
-  args: { id: v.string(), },
+  args: { id: v.id("tasks"), },
   handler: async (ctx, { id: a_id, }: any) => {
     const v_d1 = (await ctx.db.get(a_id as any)) ?? undefined;
+    const v_agg1_cur = (await ctx.db.get(rt.doc(v_d1)._id as any)) ?? undefined;
+    const v_agg1_og = (v_agg1_cur as any)?.["is_completed"];
+    const v_agg1_op = 1;
+    let v_agg1o_r: any = (await ctx.db.query("agg_by_status").withIndex("by_key", (q: any) => q.eq("key", v_agg1_og)).first()) ?? undefined;
+    if (v_agg1o_r === undefined) {
+      const id_agg1o_r = await ctx.db.insert("agg_by_status" as any, {"key": v_agg1_og, "n": 0, } as any);
+      v_agg1o_r = await ctx.db.get(id_agg1o_r);
+    }
+    await ctx.db.patch(rt.doc(v_agg1o_r)._id, {"n": (rt.num((v_agg1o_r as any)?.["n"]) + rt.num((rt.num(0) - rt.num(v_agg1_op)))), } as any);
     await ctx.db.delete(rt.doc(v_d1)._id);
     return null;
   },
@@ -44,9 +96,18 @@ export const clear_completed = mutation({
   handler: async (ctx, { }: any) => {
     const v_rows1 = rt.rows(await ctx.db.query("tasks").withIndex("by_completed", (q: any) => q.eq("is_completed", true)).take(500 + 1), 500);
     for (let k = 0; k < v_rows1.length; k++) {
-      const v_r = v_rows1[k];
+      const v_r2 = v_rows1[k];
       const v_k = k;
-      await ctx.db.delete(rt.doc(v_r)._id);
+      const v_agg1_cur = (await ctx.db.get(rt.doc(v_r2)._id as any)) ?? undefined;
+      const v_agg1_og = (v_agg1_cur as any)?.["is_completed"];
+      const v_agg1_op = 1;
+      let v_agg1o_r: any = (await ctx.db.query("agg_by_status").withIndex("by_key", (q: any) => q.eq("key", v_agg1_og)).first()) ?? undefined;
+      if (v_agg1o_r === undefined) {
+        const id_agg1o_r = await ctx.db.insert("agg_by_status" as any, {"key": v_agg1_og, "n": 0, } as any);
+        v_agg1o_r = await ctx.db.get(id_agg1o_r);
+      }
+      await ctx.db.patch(rt.doc(v_agg1o_r)._id, {"n": (rt.num((v_agg1o_r as any)?.["n"]) + rt.num((rt.num(0) - rt.num(v_agg1_op)))), } as any);
+      await ctx.db.delete(rt.doc(v_r2)._id);
     }
     return rt.ret((v_rows1 as any).__more);
     return null;

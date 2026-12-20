@@ -8,6 +8,7 @@ Convex subscription per distinct program+args across every session in the proces
 
 from __future__ import annotations
 
+import asyncio
 import os
 from functools import lru_cache
 from pathlib import Path
@@ -20,7 +21,9 @@ from convex_orm.runtime import Database
 from web.tasks_model import (
     add_task,
     clear_completed,
+    done_count,
     list_tasks,
+    open_count,
     remove_task,
     toggle_task,
 )
@@ -77,3 +80,36 @@ async def tasks_clear_completed() -> None:
 def watch_tasks() -> AsyncIterator[dict[str, Any]]:
     """Live results of `list_tasks`: one dict {"rows": [...], "hasMore": bool} per distinct snapshot."""
     return database().watch(list_tasks)
+
+
+async def tasks_counts() -> tuple[int, int]:
+    """(open, done) from the maintained aggregate, exact regardless of list size."""
+    db = database()
+    return int(await db.query(open_count)), int(await db.query(done_count))
+
+
+async def watch_counts() -> AsyncIterator[tuple[int, int]]:
+    """Live (open, done): merges the two aggregate subscriptions, yielding on every distinct pair."""
+    latest: list[int | None] = [None, None]
+    wake: asyncio.Queue[None] = asyncio.Queue(maxsize=1)
+
+    async def pump(i: int, program: Any) -> None:
+        async for value in database().watch(program):
+            latest[i] = int(value)
+            if wake.empty():
+                wake.put_nowait(None)
+
+    tasks = [asyncio.create_task(pump(0, open_count)), asyncio.create_task(pump(1, done_count))]
+    last = None
+    try:
+        while True:
+            await wake.get()
+            if None in latest:
+                continue
+            pair = (latest[0], latest[1])
+            if pair != last:
+                last = pair
+                yield pair  # type: ignore[misc]
+    finally:
+        for t in tasks:
+            t.cancel()

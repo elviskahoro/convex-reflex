@@ -1,6 +1,6 @@
 """The `tasks` table and the programs that run against it, defined in Python with convex-orm.
 
-There is no hand-written Convex TypeScript for this app: every program below is traced to IR and compiled to a
+There is no hand-written Convex TypeScript for this app: every program below is traced to IR (convex_orm.model layer) and compiled to a
 Convex function in `convex/generated.ts` (read-only programs become queries, programs that write become
 mutations), and `convex/schema.ts` is generated from `Task`. Regenerate with `scripts/codegen.sh` after editing
 this file; the generated files are committed.
@@ -8,7 +8,8 @@ this file; the generated files are committed.
 
 from __future__ import annotations
 
-from convex_orm import Index, Table, mutation, schema_ir
+from convex_orm.model import Aggregate, Id, Require, Table, _, count, mutation, query, require, schema_ir
+from convex_orm import Index
 
 
 class Task(Table):
@@ -16,40 +17,54 @@ class Task(Table):
     text: str
     is_completed: bool
     by_completed = Index("is_completed")
+    # Maintained inside every write transaction: exact totals without reading the task list.
+    by_status = Aggregate(count, group_by="is_completed")
+
+
+class EmptyText(Require):
+    code = "empty_text"
 
 
 SCHEMA = schema_ir(Task)
 PAGE = 500  # documents per read; Convex caps work per function
 
 
-@mutation
-def list_tasks(m):
+@query(public=True)
+def list_tasks():
     """Newest first, using Convex's built-in creation-time index."""
-    return m.read(Task).index("by_creation_time").desc().take(PAGE)
+    return Task.where().order_by("-creation_time").limit(PAGE)
 
 
-@mutation
-def add_task(m, text: str):
-    m.require(text != "", "empty_text")
-    m.insert(Task, text=text, is_completed=False)
+@query(public=True)
+def open_count():
+    return Task.by_status.get(False)
 
 
-@mutation
-def toggle_task(m, id: str):
-    t = m.get(Task, id)
-    m.patch(t, is_completed=~t.is_completed)
+@query(public=True)
+def done_count():
+    return Task.by_status.get(True)
 
 
-@mutation
-def remove_task(m, id: str):
-    m.delete(m.get(Task, id))
+@mutation(public=True)
+def add_task(text: str):
+    require(text != "", EmptyText)
+    Task.insert(text=text, is_completed=False)
 
 
-@mutation
-def clear_completed(m):
+@mutation(public=True)
+def toggle_task(id: Id[Task]):
+    t = Task.get(id)
+    t.update(is_completed=~_.is_completed)
+
+
+@mutation(public=True)
+def remove_task(id: Id[Task]):
+    Task.get(id).delete()
+
+
+@mutation(public=True)
+def clear_completed():
     """Delete up to PAGE completed tasks; returns has_more so the caller can loop."""
-    rows = m.read(Task).index("by_completed").eq(True).take(PAGE)
-    with m.foreach(rows, "r") as (r, _i):
-        m.delete(r)
+    rows = Task.where(is_completed=True).limit(PAGE)
+    rows.delete()
     return rows.has_more
-

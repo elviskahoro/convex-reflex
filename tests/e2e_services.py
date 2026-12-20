@@ -8,7 +8,7 @@ import importlib
 import sys
 
 from web.services import (
-    tasks_add, tasks_clear_completed, tasks_list, tasks_remove, tasks_toggle, watch_tasks, database,
+    tasks_add, tasks_clear_completed, tasks_counts, tasks_list, tasks_remove, tasks_toggle, watch_tasks, database,
 )
 
 bad = []
@@ -63,6 +63,7 @@ async def main():
     await tasks_toggle(docs[1]["_id"])           # complete "first"
     await settle([("second", False), ("first", True)])
     check(await texts() == [("second", False), ("first", True)], "toggle flips is_completed")
+    check(await tasks_counts() == (1, 1), f"maintained counts match (open, done) {await tasks_counts()}")
     err = None
     try:
         await tasks_add("")
