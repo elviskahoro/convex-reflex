@@ -16,3 +16,9 @@ node_modules
 web/.web
 web/.reflex
 .DS_Store
+
+vendors/convex-backend
+vendors/convex-py
+vendors/convex-rs
+vendors/convex-orm/core
+vendors/convex-orm/probes
