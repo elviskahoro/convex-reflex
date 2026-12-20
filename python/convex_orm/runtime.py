@@ -19,12 +19,12 @@ New here: results are deduplicated, because the Python client yields an identica
 from __future__ import annotations
 
 import asyncio
-import json
 from dataclasses import dataclass, field
 from typing import Any, AsyncIterator
 
 from convex import ConvexClient
 
+from .canonical import call_key, canonical_args
 from .errors import translate
 
 from . import Program
@@ -68,7 +68,7 @@ class Database:
 
     async def _call(self, fn: Any, program: Program, args: dict) -> Any:
         try:
-            return await asyncio.to_thread(fn, self._fn(program), args)
+            return await asyncio.to_thread(fn, self._fn(program), canonical_args(args))
         except Exception as e:
             t = translate(e)
             if t is e:
@@ -83,7 +83,8 @@ class Database:
 
     async def watch(self, program: Program, **args: Any) -> AsyncIterator[Any]:
         fn = self._fn(program)
-        key = json.dumps([fn, args], sort_keys=True, default=str)
+        args = canonical_args(args)
+        key = call_key(fn, args)
         ch = self._channels.get(key)
         if ch is None:
             if self._live is None:
