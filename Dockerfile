@@ -19,9 +19,9 @@ RUN pip install --no-cache-dir uv && uv venv /m && \
       --index-url https://whl.modular.com/nightly/simple/ --extra-index-url https://pypi.org/simple --index-strategy unsafe-best-match
 COPY native /build/native
 WORKDIR /build/native
-RUN /m/bin/mojo build -I . pybridge.mojo --emit shared-lib -o /out/convexnative.so && \
+RUN mkdir -p /out && /m/bin/mojo build -I . pybridge.mojo --emit shared-lib -o /out/convexnative.so && \
     mkdir -p /out/lib && \
-    L=$(/m/bin/python -c "import modular,os;print(os.path.join(os.path.dirname(modular.__file__),'lib'))") && \
+    L=$(find /m -type d -path '*site-packages/modular/lib' | head -1) && \
     cp $L/libKGENCompilerRTShared.so $L/libAsyncRTRuntimeGlobals.so $L/libMSupportGlobals.so $L/libLLVMSupport.so /out/lib/
 
 # Node (for the Reflex frontend build) and Caddy come from their official images.
@@ -71,7 +71,7 @@ RUN chmod +x /app/entrypoint.sh
 RUN mkdir -p /app/.web/backend && chmod -R 755 /app/.web
 
 # Create non-root user
-RUN groupadd --system appuser && useradd --system --gid appuser --home /app appuser
+RUN groupadd --system appuser && useradd --system --gid appuser --create-home appuser
 RUN chown -R appuser:appuser /app/.web
 USER appuser
 

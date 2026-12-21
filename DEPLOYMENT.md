@@ -79,3 +79,6 @@ docker run -p 3000:3000 reflex-app
 ```
 
 Then visit `http://localhost:3000`
+
+## glibc image and the Mojo engine
+The production `Dockerfile` is Debian-based (glibc) because Mojo only ships glibc binaries; the previous Alpine image is kept as `Dockerfile.alpine`. A `mojo-builder` stage compiles `native/pybridge.mojo` and ships the extension plus its four Mojo runtime libraries (`LD_LIBRARY_PATH=/app/native/lib`), so `/server-live` works in the container. Verify with `rwx sandbox exec -- bash scripts/docker_check.sh` then `scripts/docker_smoke.sh` (needs Docker; both start `dockerd` if needed).
