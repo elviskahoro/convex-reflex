@@ -2,6 +2,7 @@
 builder = "dockerfile"
 watchPatterns = [
   "Dockerfile",
+  "native/**",
   "pyproject.toml",
   "uv.lock",
   "web/**",
