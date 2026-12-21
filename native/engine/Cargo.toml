@@ -1,0 +1,8 @@
+[package]
+name = "ir_engine"
+version = "0.1.0"
+edition = "2021"
+description = "Native interpreter for the convex-orm IR (IR.md section 8b): value model with Convex ordering, transactional store, programs."
+
+[dependencies]
+serde_json = "1"
