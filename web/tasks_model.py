@@ -26,7 +26,7 @@ class EmptyText(Require):
 
 
 SCHEMA = schema_ir(Task)
-PAGE = 500  # documents per read; Convex caps work per function
+PAGE = 100  # documents per read; Convex caps work per function. Subscription payload budget: see AGENTS.md "Subscription payloads"
 
 
 @query(public=True)

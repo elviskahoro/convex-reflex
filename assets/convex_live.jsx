@@ -28,6 +28,22 @@ function clientFor(url) {
   return clients.get(url);
 }
 
+// Payload guard at the browser boundary: subscription results can carry fields the UI never renders (and
+// future schema additions would silently inflate every push). For row-list results ({rows, hasMore}) keep
+// only the fields pages render; everything else (counts, scalars) passes through untouched.
+const ROW_FIELDS = ["_id", "_creationTime", "text", "is_completed"];
+function project(result) {
+  if (!result || !Array.isArray(result.rows)) return result;
+  return {
+    ...result,
+    rows: result.rows.map((row) => {
+      const out = {};
+      for (const k of ROW_FIELDS) if (k in row) out[k] = row[k];
+      return out;
+    }),
+  };
+}
+
 export default function ConvexLive({ url, fn, args, onData, onError }) {
   const argsKey = JSON.stringify(args ?? {});
   useEffect(() => {
@@ -37,7 +53,7 @@ export default function ConvexLive({ url, fn, args, onData, onError }) {
       JSON.parse(argsKey),
       (result) => {
         onError && onError("");
-        onData && onData(result);
+        onData && onData(project(result));
       },
       (error) => {
         console.error("convex subscription error", fn, error);
@@ -56,14 +72,86 @@ export default function ConvexLive({ url, fn, args, onData, onError }) {
   return null;
 }
 
-// Browser-direct writes: `window.convexCall(url, fn, args, repeatWhile)` runs a Convex mutation from the tab (no
-// Python hop). With `repeatWhile`, a truthy result re-runs it (batched deletes return `has_more`).
+// Optimistic updates: patch the subscribed queries' cached results locally so the UI reacts within a frame
+// instead of after the Cloud round-trip (~30-45 ms). Convex rolls the patch back if the mutation rejects,
+// and replaces it with the real server result on confirmation. Keyed by mutation name (the part after the
+// module prefix); unknown mutations run without an optimistic patch.
+const LIST = makeFunctionReference("generated:list_tasks");
+const OPEN = makeFunctionReference("generated:open_count");
+const DONE = makeFunctionReference("generated:done_count");
+
+function patchList(localStore, mutate) {
+  const current = localStore.getQuery(LIST, {});
+  if (!current) return undefined;
+  const rows = mutate([...current.rows]);
+  localStore.setQuery(LIST, {}, { ...current, rows });
+  return rows;
+}
+function bumpCount(localStore, ref, delta) {
+  const current = localStore.getQuery(ref, {});
+  if (typeof current === "number") localStore.setQuery(ref, {}, Math.max(0, current + delta));
+}
+
+function optimisticFor(fn) {
+  const name = String(fn).split(":").pop();
+  switch (name) {
+    case "add_task":
+      return (localStore, args) => {
+        patchList(localStore, (rows) => [
+          // Placeholder row: the server result (real id) replaces it on confirmation. Never call
+          // follow-up mutations with this id.
+          { _id: `temp:${crypto.randomUUID()}`, _creationTime: Date.now(), text: args.text, is_completed: false },
+          ...rows,
+        ]);
+        bumpCount(localStore, OPEN, +1);
+      };
+    case "toggle_task":
+      return (localStore, args) => {
+        const rows = patchList(localStore, (rs) =>
+          rs.map((r) => (r._id === args.id ? { ...r, is_completed: !r.is_completed } : r)),
+        );
+        const row = rows?.find((r) => r._id === args.id);
+        if (row) { // row is post-flip: now-completed decrements open, increments done
+          bumpCount(localStore, OPEN, row.is_completed ? -1 : +1);
+          bumpCount(localStore, DONE, row.is_completed ? +1 : -1);
+        }
+      };
+    case "remove_task":
+      return (localStore, args) => {
+        const current = localStore.getQuery(LIST, {});
+        const row = current?.rows?.find((r) => r._id === args.id);
+        patchList(localStore, (rs) => rs.filter((r) => r._id !== args.id));
+        if (row) bumpCount(localStore, row.is_completed ? DONE : OPEN, -1);
+      };
+    case "clear_completed":
+      return (localStore) => {
+        const current = localStore.getQuery(LIST, {});
+        const cleared = current?.rows?.filter((r) => r.is_completed).length ?? 0;
+        patchList(localStore, (rs) => rs.filter((r) => !r.is_completed));
+        if (cleared) bumpCount(localStore, DONE, -cleared);
+      };
+    default:
+      return undefined;
+  }
+}
+
+// Browser-direct writes: `window.convexCall(url, fn, args, repeatWhile)` runs a Convex mutation from the tab
+// (no Python hop), with an optimistic patch (see above) so the UI updates immediately. With `repeatWhile`,
+// a truthy result re-runs it — only for server-capped batches (the mutation returns `has_more`); keep each
+// call's server-side batch as large as the cap allows rather than looping per row.
 if (typeof window !== "undefined") {
   window.convexCall = async (url, fn, args, repeatWhile) => {
     try {
+      const optimisticUpdate = optimisticFor(fn);
       let again = true;
+      let first = true;
       while (again) {
-        const result = await clientFor(url).mutation(makeFunctionReference(fn), args ?? {});
+        const callArgs = args ?? {};
+        const result = await clientFor(url).mutation(makeFunctionReference(fn), callArgs, {
+          // Apply the optimistic patch once; repeat batches are the same logical operation.
+          optimisticUpdate: first ? optimisticUpdate : undefined,
+        });
+        first = false;
         again = Boolean(repeatWhile && result);
       }
     } catch (error) {

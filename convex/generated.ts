@@ -6,7 +6,7 @@ import * as rt from "./_rt";
 export const list_tasks = query({
   args: { },
   handler: async (ctx, { }: any) => {
-    const v_rows1 = rt.rows(await ctx.db.query("tasks").withIndex("by_creation_time", (q: any) => q).order("desc").take(500 + 1), 500);
+    const v_rows1 = rt.rows(await ctx.db.query("tasks").withIndex("by_creation_time", (q: any) => q).order("desc").take(100 + 1), 100);
     return rt.ret(v_rows1);
     return null;
   },
@@ -109,7 +109,7 @@ export const clear_completed = mutation({
     const identity_ = await ctx.auth.getUserIdentity();
     if (identity_ === null) throw new Error("unauthenticated");
     const a__viewer = identity_.subject;
-    const v_rows1 = rt.rows(await ctx.db.query("tasks").withIndex("by_completed", (q: any) => q.eq("is_completed", true)).take(500 + 1), 500);
+    const v_rows1 = rt.rows(await ctx.db.query("tasks").withIndex("by_completed", (q: any) => q.eq("is_completed", true)).take(100 + 1), 100);
     for (let k = 0; k < v_rows1.length; k++) {
       const v_r2 = v_rows1[k];
       const v_k = k;
