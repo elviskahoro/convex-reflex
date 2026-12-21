@@ -13,7 +13,8 @@ def pct(a, p):
 
 
 async def main():
-    c = await NativeClient.connect(URL)
+    key = os.environ.get("ADMIN_KEY")
+    c = await NativeClient.connect(URL, admin_key=key, act_as={"subject": "bench", "issuer": "https://bench", "tokenIdentifier": "https://bench|bench"} if key else None)
     updates: asyncio.Queue = asyncio.Queue()
 
     async def pump():

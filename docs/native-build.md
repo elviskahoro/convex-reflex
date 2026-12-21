@@ -33,7 +33,7 @@ Status: `scripts/native_docker.sh` brings this compose file up in Docker, deploy
 
 Build and test: `scripts/build_native.sh`; `rwx sandbox exec -- bash scripts/native_sync.sh` runs the JSON tests, a websocket spike, and `native/test_client.py` against a real local backend.
 
-Measured against Convex Cloud from the same machine (`scripts/bench/`, 100 iterations, p50): mutation round trip 32 ms through the Mojo client vs 46 ms through the Node JS client; mutation + subscription update 39 ms vs 54 ms. The JS numbers are Node, not a browser.
+Measured against Convex Cloud from the same machine (`scripts/bench/`, 100 iterations, p50): mutation round trip 32 ms through the Mojo client vs 46 ms through the Node JS client; mutation + subscription update 39 ms vs 54 ms. The JS numbers are Node, not a browser. Repeated after deploying the auth-gated functions (signed-in via admin impersonation): mutation 30 ms vs 45 ms, mutation + subscription update 38 ms vs 51 ms.
 
 Gotcha found on the way: Convex deduplicates mutations per (session id, request id), so a client that reuses a session id gets old results replayed.
 

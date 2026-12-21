@@ -4,6 +4,7 @@ import { ConvexClient } from "convex/browser";
 const url = process.env.CONVEX_URL, N = +(process.env.N || 200);
 const F = { add: process.env.FN_ADD || "bench:add", toggle: process.env.FN_TOGGLE || "bench:toggle", remove: process.env.FN_REMOVE || "", list: process.env.FN_LIST || "bench:list" };
 const c = new ConvexClient(url);
+if (process.env.ADMIN_KEY) c.client.setAdminAuth(process.env.ADMIN_KEY, { subject: "bench", issuer: "https://bench", tokenIdentifier: "https://bench|bench" });
 const pct = (a, p) => a.slice().sort((x, y) => x - y)[Math.floor((a.length - 1) * p)].toFixed(1);
 const report = (name, a) => console.log(`${("js  " + name).padEnd(30)} p50=${pct(a, .5)}ms p95=${pct(a, .95)}ms n=${a.length}`);
 const now = () => performance.now();
