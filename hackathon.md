@@ -13,7 +13,7 @@
 - **Auth:** WorkOS
 - **AI models:** none
 - **Started:** 2026-12-14T00:00:00Z
-- **Last updated:** 2026-12-20T20:00:00Z
+- **Last updated:** 2026-12-21T12:30:00Z
 
 ## Partner evidence
 
@@ -137,8 +137,14 @@ Dockerfile moved to Debian/glibc with a Mojo build stage (Alpine kept as `Docker
 Deploy key found in Infisical (`/convex-reflex-bridge`, env `dev`, `CONVEX_DEPLOY_KEY`; also `CONVEX_PERSONAL_API_TOKEN`, `CONVEX_URL`) and used to `npx convex deploy` the auth-gated functions to `confident-hippopotamus-920`. Verified live: anonymous reads work, anonymous add rejected, signed-in flow (admin key impersonating a user) passes through the Mojo engine (`native/test_selfhosted.py` works against cloud too). Authenticated cloud benchmark, p50: mutation 30 ms (Mojo) vs 45 ms (Node JS client); mutation + subscription update 38 vs 51. The live web app now requires a WorkOS sign-in to add/toggle/remove, so the redirect URI must be registered in WorkOS.
 
 ### 2026-12-21 (optimistic updates + payload discipline)
-AGENTS.md gains a "Performance rules" section: one atomic server-side transaction per operation, no client loops across RTTs (except server-capped batches returning `has_more`), optimistic updates as the browser default, and small subscription payloads (capped lists, field projection, predicate indexes, maintained aggregates for totals). Implemented: `assets/convex_live.jsx` passes `optimisticUpdate` for add/toggle/remove/clear_completed, patching the cached `list_tasks` result and open/done counts (placeholder `_id` on inserts; Convex rolls back on rejection), and strips row fields to what pages render at the browser boundary. `PAGE` lowered 500 → 100 in `web/tasks_model.py`, `convex/generated.ts` regenerated (`scripts/codegen.sh --check` passes). Not yet redeployed to Convex Cloud.
-Browser-verified 2026-12-21: functions redeployed to Convex Cloud; headless Chrome against the local Reflex app showed live seeded rows, optimistic add visible ~15 ms after submit and optimistic toggle flipping counts ~20 ms after click, both rolling back with the `unauthenticated` error banner (no WorkOS keys in the sandbox, so the signed-out rejection path is what ran).
+AGENTS.md gains a "Performance rules" section: one atomic server-side transaction per operation, no client loops across RTTs (except server-capped batches returning `has_more`), optimistic updates as the browser default, and small subscription payloads (capped lists, field projection, predicate indexes, maintained aggregates for totals). Implemented: `assets/convex_live.jsx` passes `optimisticUpdate` for add/toggle/remove/clear_completed, patching the cached `list_tasks` result and open/done counts (placeholder `_id` on inserts; Convex rolls back on rejection), and strips row fields to what pages render at the browser boundary. `PAGE` lowered 500 → 100 in `web/tasks_model.py`, `convex/generated.ts` regenerated (`scripts/codegen.sh --check` passes).
+Browser-verified 2026-12-21: functions redeployed to Convex Cloud; headless Chrome against the local Reflex app showed live seeded rows, optimistic add visible ~15 ms after submit and optimistic toggle flipping counts ~20 ms after click, both rolling back with the `unauthenticated` error banner (the signed-out rejection path is what ran; WorkOS keys are in Infisical `/convex-reflex-bridge`, see below).
 
 ### 2026-12-21 (redeploy)
 Redeployed the glibc image to Railway production (convex-reflex-bridge/web) via `railway up` after CLI login; live bundle verified in headless Chrome against the production URL (optimistic toggle + rollback pass). Note: the convex-py/convex-rs submodules must be initialized locally or the Docker build fails.
+
+### 2026-12-21 (native engine scaffold, #16)
+Rust IR engine scaffold (`native/engine/`): value model implementing Convex value ordering, a transactional store, and a fixture generator fed by the Mojo evaluator (`gen_fixtures.py`). `cargo check` passes; no interpreter yet — this is the first step of compiling convex-orm programs to run natively inside the backend fork instead of through the JS runtime (split from #15; applies to self-hosted backends only, since Convex Cloud runs TS/JS functions only). Handover in #17.
+
+### 2026-12-21 (secrets documented)
+AGENTS.md now documents where credentials live: most tokens are already injected into the agent environment (`RAILWAY_API_KEY`, `GH_TOKEN`, RWX tokens, Infisical machine token/project id), and the rest are in Infisical — `/convex-reflex-bridge` (Convex deploy key/URLs, WorkOS API key + client id) and `/convex-reflex` (Sentry). Caveat recorded from the redeploy: `RAILWAY_API_KEY` works against Railway's GraphQL API but the `railway` CLI rejects it and needs an interactive login, and the `web` service has no GitHub repo source, so API redeploys reuse the previous image — a real rebuild needs `railway up` (with the convex-py/convex-rs submodules initialized) and verification that the live bundle changed.
