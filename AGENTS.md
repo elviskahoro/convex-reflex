@@ -68,6 +68,18 @@ Agent skills live in `.agents/skills/` (Convex skills: `convex`, `convex-auth`, 
 
 Copy `.env.local.example` to `.env.local` and set the `WORKOS_*` values. Python is managed with `uv` (`pyproject.toml`); Convex uses `package.json` (`npm run dev`).
 
+## Secrets: already injected, or in Infisical — check before assuming missing
+
+**Most tokens you need are already injected into the environment, and the rest live in Infisical. Check both before declaring a credential missing or asking the user for one.** This applies to every service in this repo (Convex, WorkOS, Railway, Sentry, RWX).
+
+- **Already in the environment** (names only; never print values): `RAILWAY_API_KEY`, `GH_TOKEN`, `RWX_ACCESS_TOKEN_ELVISKAHORO`, `RWX_ACCESS_TOKEN_SANHEDRINTECH`, `INFISICAL_TOKEN_AI`, `INFISICAL_PROJECT_ID_AI`, plus Conductor's own `CONDUCTOR_API_KEY` / `CONDUCTOR_API_TOKEN`. List what's there with `env | cut -d= -f1` — if a name you need is present, use it directly.
+- **In Infisical** (project `INFISICAL_PROJECT_ID_AI`, machine token `INFISICAL_TOKEN_AI`, both injected): fetch with
+  `infisical run --token "$INFISICAL_TOKEN_AI" --projectId "$INFISICAL_PROJECT_ID_AI" --path /convex-reflex-bridge --env dev -- <command>`
+  (bare `infisical run` without `--token`/`--projectId` drops into an interactive login prompt — always pass both flags).
+  - `/convex-reflex-bridge` (env `dev`): `CONVEX_URL`, `CONVEX_SITE_URL`, `CONVEX_DEPLOY_KEY`, `CONVEX_PERSONAL_API_TOKEN`, `CONVEX_PREVIEW_DEPLOY_KEY`, `WORKOS_API_KEY`, `WORKOS_CLIENT_ID`. Yes — the WorkOS keys live here, not under `/convex-reflex`.
+  - `/convex-reflex` (envs `dev`/`prod`): `SENTRY_DSN`, `SENTRY_ENVIRONMENT`.
+- **Caveat:** an injected token existing doesn't mean every tool accepts it in every mode. Example: `RAILWAY_API_KEY` works against Railway's GraphQL API (`Authorization: Bearer …` on `https://backboard.railway.app/graphql/v2`), but the `railway` CLI rejects it (`RAILWAY_TOKEN=… railway …` → "Invalid RAILWAY_TOKEN") and wants an interactive `railway login`. The `web` service has no GitHub repo source connected, so `serviceInstanceDeploy` redeploys the previous image; a real rebuild needs `railway up` after CLI login. Check the tool's actual auth path before concluding a deploy worked — verify the live bundle changed.
+
 ## RWX access tokens
 
 RWX tokens are already injected into the environment; always use them, never ask for one and never print them.
