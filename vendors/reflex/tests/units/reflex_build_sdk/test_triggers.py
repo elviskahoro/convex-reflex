@@ -284,7 +284,7 @@ def test_nothing_the_app_holds_signs_a_delivery_it_accepts(
         (
             WIRE_BODY,
             HMAC_HEADERS,
-            "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw",
+            "whsec_invalid_test_value",
             "a trigger key is not a valid whpk_ key",
         ),
         (
@@ -312,7 +312,7 @@ def test_a_request_the_platforms_key_did_not_sign_is_refused(
         "whsk_!!!!",
         f"{SIGNING_KEY} whsk_!!!!",
         PUBLIC_KEY,
-        "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw",
+        "whsec_invalid_test_value",
     ],
 )
 def test_a_signing_key_that_is_not_a_key_signs_nothing(key):
