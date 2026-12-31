@@ -57,7 +57,7 @@ export const done_count = query({
 export const status_counts = query({
   args: { },
   handler: async (ctx, { }: any) => {
-    const v_rows1 = rt.rows(await ctx.db.query("agg_by_status").withIndex("by_key", (q: any) => q).take(2 + 1), 2);
+    const v_rows1 = rt.rows(await ctx.db.query("agg_by_status").withIndex("by_key", (q: any) => q).take(8 + 1), 8);
     const v_fold3: any[] = [];
     { const __m = new Map<string, any>();
       for (let k = 0; k < v_rows1.length; k++) {

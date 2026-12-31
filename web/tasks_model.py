@@ -56,8 +56,9 @@ def done_count():
 def status_counts():
     """Both totals in one bounded enumeration (GH76), sorted by group key:
     `[{"key": false, "value": open}, {"key": true, "value": done}]` (groups with no
-    counter row are absent; callers read missing groups as 0)."""
-    return Task.by_status.all().limit(2)
+    counter row are absent; callers read missing groups as 0). The limit counts
+    counter *rows*, so with sharding it must cover shards x groups (2 x 4)."""
+    return Task.by_status.all().limit(2 * Task.by_status.shards)
 
 
 @query(public=True)

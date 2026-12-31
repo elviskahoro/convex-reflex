@@ -13,6 +13,7 @@ from web.services.convex_backend import (
     _counts_from_entries,
     tasks_counts,
     tasks_rebuild_counts,
+    tasks_verify_counts,
     watch_counts,
 )
 
@@ -27,7 +28,9 @@ class FakeDB:
 
     async def query(self, program, **args):
         if program is tm.status_counts:
-            return self.entries
+            return {"rows": self.entries, "hasMore": False}  # real emitter Rows wrapper
+        if program is tm.verify_status:
+            return {"rows": self.entries, "hasMore": False}
         raise AssertionError(f"unexpected query {program}")
 
     async def rebuild_all(self, reset, apply):
@@ -57,6 +60,7 @@ def test_new_programs_trace_with_fold():
 
 
 def test_counts_from_entries():
+    assert _counts_from_entries({"rows": [{"key": False, "value": 3}, {"key": True, "value": 2}], "hasMore": False}) == (3, 2)
     assert _counts_from_entries([{"key": False, "value": 3}, {"key": True, "value": 2}]) == (3, 2)
     assert _counts_from_entries([{"key": True, "value": 2}, {"key": False, "value": 3}]) == (3, 2)
     assert _counts_from_entries([{"key": True, "value": 5}]) == (0, 5)  # missing group reads as 0
@@ -66,6 +70,18 @@ def test_counts_from_entries():
 def test_tasks_counts_single_enumerate_query():
     db = FakeDB(entries=[{"key": False, "value": 7}])
     assert asyncio.run(tasks_counts(db)) == (7, 0)
+
+
+def test_tasks_verify_counts_unwraps_rows():
+    drift = [{"key": True, "maintained": 0, "recount": 2}]
+    assert asyncio.run(tasks_verify_counts(FakeDB(entries=drift))) == drift
+    assert asyncio.run(tasks_verify_counts(FakeDB())) == []
+
+
+def test_status_counts_limit_covers_shard_rows():
+    # .all().limit(n) bounds counter ROWS read; 2 groups x 4 shards needs 8.
+    entry = next(r for r in tm.status_counts.plan if r["table"] == "agg_by_status")
+    assert entry["limit"] == 8
 
 
 def test_tasks_rebuild_counts_drives_rebuild_all():

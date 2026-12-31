@@ -89,10 +89,18 @@ def watch_tasks() -> AsyncIterator[dict[str, Any]]:
     return database().watch(list_tasks)
 
 
-def _counts_from_entries(entries: list[dict[str, Any]]) -> tuple[int, int]:
-    """(open, done) from a `status_counts` enumeration (GH76): `[{key, value}]`
-    sorted by key, groups without a counter row absent (read as 0)."""
-    counts = {bool(entry["key"]): int(entry["value"]) for entry in entries}
+def _rows_of(result: Any) -> list[Any]:
+    """Rows-shaped program result: `{"rows": [...], "hasMore": bool}` from the
+    emitter (a bare list is also accepted)."""
+    if isinstance(result, dict):
+        return result.get("rows", [])
+    return result
+
+
+def _counts_from_entries(entries: Any) -> tuple[int, int]:
+    """(open, done) from a `status_counts` enumeration (GH76): `{key, value}`
+    entries sorted by key, groups without a counter row absent (read as 0)."""
+    counts = {bool(entry["key"]): int(entry["value"]) for entry in _rows_of(entries)}
     return counts.get(False, 0), counts.get(True, 0)
 
 
@@ -106,7 +114,7 @@ async def tasks_verify_counts(db: Any = None) -> list[dict[str, Any]]:
     """Drift in the first bounded batch: maintained counters vs a fresh recount
     (GH73). Empty means that batch agrees; a non-empty list means run
     `tasks_rebuild_counts`."""
-    return await (db or database()).query(verify_status, cursor=None)
+    return _rows_of(await (db or database()).query(verify_status, cursor=None))
 
 
 async def tasks_rebuild_counts(db: Any = None) -> dict[str, int]:
