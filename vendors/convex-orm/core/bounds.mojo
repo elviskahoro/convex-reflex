@@ -35,6 +35,15 @@ def _cost(stmts: PythonObject, takes: PythonObject) raises -> List[Int]:
         elif "upsert" in s or "get_or_insert" in s:
             reads += 2
             writes += 1
+        elif "fold" in s:
+            var f = s["fold"]
+            if f["in"] not in takes:
+                raise Error("bounds: fold over '" + String(f["in"]) + "' which was not produced by a read")
+            takes[f["into"]] = takes[f["in"]]   # no extra reads: the input rows are already counted
+        elif "when" in s:
+            var inner2 = _cost(s["when"]["body"], takes)
+            reads += inner2[0]
+            writes += inner2[1]
         elif "foreach" in s:
             var f = s["foreach"]
             if f["in"] not in takes:

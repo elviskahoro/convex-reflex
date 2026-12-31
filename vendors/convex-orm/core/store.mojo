@@ -168,7 +168,8 @@ struct Store(Movable):
     def _index_key(mut self, ix: Int, doc: Int) -> List[UInt8]:
         var out = List[UInt8]()
         for f in self.indexes[ix].fields:
-            var v = self.field(doc, f)
+            # _creationTime is a system field: the monotone creation counter stands in for it
+            var v = self.arena.float64(Float64(self.docs[doc].created)) if f == "_creationTime" else self.field(doc, f)
             encode(self.arena, v if v >= 0 else self.absent_id, out)
         _put_u64(out, _ord_f64(Float64(self.docs[doc].created)))
         _put_u64(out, UInt64(doc))

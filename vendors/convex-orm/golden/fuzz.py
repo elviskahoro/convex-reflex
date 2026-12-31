@@ -146,5 +146,11 @@ def build(seed=7, n=60):
         calls = [{"program": name, "args": {"ida": "$a", "idb": "$b", "x": r.choice([0, 1, 2, 7]), "y": r.choice([0, 3, 4]), "s": r.choice(STRINGS)}} for _ in range(2)]
         # seed `notes` through the program (not as raw docs) so the maintained counters start exact
         seeds = [{"program": "add_note", "args": {"owner": r.choice(OWNERS), "done": r.random() < 0.5, "points": r.choice(POINTS)}} for _ in range(r.randint(0, 6))]
-        scenarios.append((f"fuzz {i}", docs, seeds + calls))
+        # GH73/GH75: every fuzz scenario also rechecks maintained == recount (and sharded sums)
+        # on both evaluators; the harness compares the two sides call-by-call.
+        seeds += [{"program": "add_shnote", "args": {"owner": r.choice(OWNERS), "done": r.random() < 0.5, "points": r.choice(POINTS)}} for _ in range(r.randint(0, 4))]
+        checks = [{"program": "verify_open", "args": {}}, {"program": "all_open", "args": {}},
+                  {"program": "verify_sharded", "args": {}}, {"program": "all_sharded", "args": {}},
+                  {"program": "sharded_count_n", "args": {"owner": r.choice(OWNERS)}}]
+        scenarios.append((f"fuzz {i}", docs, seeds + calls + checks))
     return programs, scenarios

@@ -50,7 +50,7 @@ await db.mutate(toggle, id=task_id)
 async for result in db.watch(mine, owner="me"):   # deduplicated; one Convex subscription shared by all watchers
     ...
 ```
-**Mojo is required for the core; there is no Python fallback** (apps that commit the generated TS, like `convex-reflex`, need no Mojo at runtime, only to regenerate). Used in `convex-reflex`, which vendors this repo at `vendors/convex-orm`.
+**Mojo is required for the core; there is no Python fallback** (apps that commit the generated TS, like `convex-reflex`, need no Mojo at runtime, only to regenerate). Used in `../convex-reflex` (`web/convex_orm` is a vendored copy).
 
 Execution is **generated TS only** (decided): `python -m convex_orm.codegen --module <your models> --bridge <core dir>` writes `schema.ts`, `generated.ts` (one Convex function per program: read-only ones are queries, the rest mutations) and `_rt.ts`; deploy them with `npx convex dev`/`deploy`. `Database(url)` then calls `generated:<program>`. There is no generic interpreter and no shared secret.
 

@@ -21,5 +21,7 @@ export default defineSchema({
   agg_open_per_owner: defineTable({ key: v.string(), n: v.number() }).index("by_key", ["key"]),
   agg_points_per_owner: defineTable({ key: v.string(), n: v.number() }).index("by_key", ["key"]),
   agg_open_points: defineTable({ key: v.string(), n: v.number() }).index("by_key", ["key"]),
+  shnotes: defineTable({ owner: v.string(), done: v.boolean(), points: v.number() }).index("by_owner", ["owner"]),
+  agg_open_sharded: defineTable({ key: v.string(), n: v.number(), shard: v.optional(v.number()) }).index("by_key", ["key", "shard"]),
   big: defineTable({ i: v.number() }),
 });

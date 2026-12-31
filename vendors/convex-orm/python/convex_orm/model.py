@@ -18,6 +18,18 @@
 The verbs trace once into the IR (via the internal builder in `__init__`). `_` is the row being updated. Reads are
 index ranges chosen by inference (shortest covering index; error naming the `Index(...)` to add). Nothing here
 falls back to a scan.
+
+Verb names are final (GH80): `get`, `insert`, `where`, `filter`, `order_by`, `limit`, `update`, `delete`, plus
+`require` and `.has_more`. No aliases. `_` is always the current row, row-local only: the row being updated
+(`update(...)` values, bulk included), the candidate row in `filter(...)`, and the row being aggregated
+(`Aggregate(where=...)`). `_` never binds another row or table; cross-row values come from explicit bindings
+(`t = Task.get(id)`, then `t.field`). Using `_` in `insert(...)` fields or `where(...)` values is a trace error.
+
+Residual filters are decided (GH79): when the chosen index covers only a prefix of the `where(...)` equality
+fields, the leftover fields become a post-index filter on the scanned rows, and `.filter(...)` conditions join
+the same filter. `limit(n)` bounds rows *scanned* (index range), before filtering, so every read stays bounded
+and `has_more` means "the scan hit the limit". There is no exact-cover requirement, except that `order_by(...)`
+still needs an index on exactly the `where(...)` fields.
 """
 from __future__ import annotations
 
@@ -29,7 +41,7 @@ from typing import Any, Callable, Optional, Union, get_args, get_origin, get_typ
 from pydantic import BaseModel, ConfigDict, Field
 
 from .errors import Require
-from . import Doc, Expr, Index, Mutation, Program, Rows, TraceError, _FIELD_TYPES, _check_field_name, _coerce
+from . import Doc, Expr, Index, Mutation, Program, Rows, TraceError, _FIELD_TYPES, _check_field_name, _coerce, first_field, if_, last_field, list_len, obj
 
 _current: contextvars.ContextVar[Optional["_Trace"]] = contextvars.ContextVar("convex_orm_trace", default=None)
 
@@ -87,7 +99,10 @@ def require(cond: Any, error: Union[str, type]) -> None:
 
 
 class _RowProxy:
-    """`_`: the row being updated. `_.done` is that row's `done` field (substituted when the update is built)."""
+    """`_`: the current row (GH80: row-local only, never another row or table). `_.done` is that row's `done`
+    field: in `update(...)` values it is the row being updated (substituted when the update is built), in
+    `filter(...)` the candidate row, in `Aggregate(where=...)` the row being aggregated. Cross-row values use
+    explicit bindings (`t = Task.get(id)`, then `t.field`)."""
 
     def __getattr__(self, name: str) -> Expr:
         if name.startswith("__"):
@@ -110,6 +125,20 @@ def _bind(v: Any, name: str) -> Any:
     return Expr(_sub_row(v._ir, name)) if isinstance(v, Expr) else v
 
 
+def _has_row(ir: Any) -> bool:
+    if isinstance(ir, dict):
+        return any((k == "of" and v == "$row") or _has_row(v) for k, v in ir.items())
+    if isinstance(ir, list):
+        return any(_has_row(x) for x in ir)
+    return False
+
+
+def _reject_row(ir: Any, where: str) -> None:
+    if _has_row(ir):
+        raise TraceError(f"`_` has no row to bind in {where}: `_` is the row being updated, filtered, or aggregated; "
+                         "use an explicit binding (e.g. `t = Task.get(id)`) for other rows")
+
+
 # ---------------------------------------------------------------- aggregates
 
 count = "count"
@@ -118,27 +147,138 @@ sum_ = "sum"
 
 class Aggregate:
     """Maintained aggregate, declared like an index: `Aggregate(count, group_by="owner", where=_.done == False)` or
-    `Aggregate(sum_, group_by="owner", field="points")`. Kept exact inside every write transaction (core/aggregates.mojo)."""
+    `Aggregate(sum_, group_by="owner", field="points")`. Kept exact inside every write transaction (core/aggregates.mojo).
 
-    def __init__(self, kind: str, *, group_by: str, field: Optional[str] = None, where: Optional[Expr] = None):
+    `shards=N` (GH75) splits each group's counter across N rows so concurrent writers to a hot group
+    touch different documents; reads sum the shards. Shard placement is per-write (`now mod N` in the
+    maintenance pass) — only the sum is observable, via `.get()` / `.all()` / `verify()`."""
+
+    def __init__(self, kind: str, *, group_by: str, field: Optional[str] = None, where: Optional[Expr] = None,
+                 shards: int = 1):
         if kind not in (count, sum_):
             raise TraceError("Aggregate kind must be count or sum_")
         if kind == sum_ and not field:
             raise TraceError("a sum aggregate needs field=")
+        if not isinstance(shards, int) or shards < 1:
+            raise TraceError("Aggregate shards must be a positive integer")
         self.kind, self.group_by, self.field, self.where = kind, group_by, field, where
+        self.shards = shards
         self.name = ""
         self.table: Optional[type] = None
 
     def __set_name__(self, owner: type, name: str) -> None:
         self.name, self.table = name, owner
 
-    def get(self, key: Any) -> Expr:
-        """Maintained value for one group (0 when the group has no counter). One read of at most 2 documents."""
+    # -- helpers
+    def _stub(self):
+        return types.SimpleNamespace(__table__="agg_" + self.name)
+
+    def _contribution(self, row: str) -> Any:
+        """What one source row contributes, as an expression over the row binding `row` (recount side)."""
+        value: Any = Expr({"field": {"of": row, "name": self.field}}) if self.kind == sum_ else 1
+        if self.where is None:
+            return value
+        return if_(Expr(_sub_row(self.where._ir, row)), value, 0)
+
+    def _maintained(self, key: Any) -> Expr:
+        """Maintained (summed-over-shards) value for `key`, emitting the read+fold into the trace."""
         m = _trace().m
-        stub = types.SimpleNamespace(__table__="agg_" + self.name)
-        rows = m.read(stub).index("by_key").eq(key).take(1)
-        _trace().plan.append({"table": stub.__table__, "index": "by_key", "eq": ["key"], "limit": 1, "max_reads": 2})
-        return Expr({"op": "first_field", "args": [{"var": rows._name}, {"lit": "n"}]}).coalesce(0)
+        stub = self._stub()
+        read = m.read(stub).index("by_key").eq(key)
+        _trace().plan.append({"table": stub.__table__, "index": "by_key", "eq": ["key"],
+                              "limit": self.shards, "max_reads": self.shards + 1})
+        if self.shards == 1:
+            rows = read.take(1)
+            return first_field(rows, "n").coalesce(0)
+        rows = read.take(self.shards)
+        rname = m._fresh("sh")
+        folded = m.fold(rows, key=Expr({"field": {"of": rname, "name": "key"}}),
+                        value=Expr({"field": {"of": rname, "name": "n"}}), row=rname)
+        return first_field(folded, "value").coalesce(0)
+
+    def get(self, key: Any) -> Expr:
+        """Maintained value for one group (0 when the group has no counter)."""
+        return self._maintained(key)
+
+    def all(self) -> "_AggregateAll":
+        """Enumerate maintained groups: `Task.open_per_owner.all().limit(50)` (sorted by group key)."""
+        return _AggregateAll(self)
+
+    def _source_batch(self, limit: int, cursor: Any, m: Mutation) -> Rows:
+        """One bounded batch of source rows after `cursor` (exclusive `_creationTime`), oldest first."""
+        if not isinstance(limit, int) or limit < 1:
+            raise TraceError("aggregate batch limit must be a positive integer")
+        rb = m.read(self.table).index("by_creation_time")
+        if cursor is not None:
+            rb = rb.lo(cursor, inclusive=False)
+        rows = rb.take(limit)
+        _trace().plan.append({"table": self.table.__table__, "index": "by_creation_time",
+                              "limit": limit, "max_reads": limit + 1})
+        return rows
+
+    def verify(self, limit: int = 500, cursor: Any = None) -> Expr:
+        """Recount one bounded batch of source rows and return drift: a list of
+        `{key, maintained, recount}` for groups whose stored counter disagrees (GH73).
+
+        `limit` is baked into the traced program (IR reads have constant `take`); `cursor` is a
+        traced value (last `_creationTime` of the previous batch). Call repeatedly with the next
+        cursor for a whole-table check; each call is one bounded transaction on Convex Cloud."""
+        m = _trace().m
+        rows = self._source_batch(limit, cursor, m)
+        rname = m._fresh("src")
+        groups = m.fold(rows, key=Expr({"field": {"of": rname, "name": self.group_by}}),
+                        value=self._contribution(rname), row=rname)
+        drift = m.new_list()
+        gname = m._fresh("grp")
+        with m.foreach(groups, gname):
+            gkey = Expr({"field": {"of": gname, "name": "key"}})
+            recount = Expr({"field": {"of": gname, "name": "value"}})
+            maintained = self._maintained(gkey)
+            with m.when(maintained != recount):
+                m.append(drift, obj(key=gkey, maintained=maintained, recount=recount))
+        return drift
+
+    def rebuild_reset(self, limit: int = 500, cursor: Any = None) -> Expr:
+        """Delete one bounded batch of maintained counter rows; returns `{hasMore, last}` (GH74 phase 1).
+        Loop with `cursor = last` until `hasMore` is false, then run `rebuild_apply` batches."""
+        m = _trace().m
+        stub = self._stub()
+        rb = m.read(stub).index("by_creation_time")
+        if cursor is not None:
+            rb = rb.lo(cursor, inclusive=False)
+        rows = rb.take(limit)
+        _trace().plan.append({"table": stub.__table__, "index": "by_creation_time", "limit": limit, "max_reads": limit + 1})
+        rname = m._fresh("agg")
+        with m.foreach(rows, rname) as (row, _i):
+            m.delete(row)
+        return obj(hasMore=rows.has_more, last=last_field(rows, "_creationTime"))
+
+    def rebuild_apply(self, limit: int = 500, cursor: Any = None) -> Expr:
+        """Rewrite counters for one bounded batch of source rows from a fresh recount; returns
+        `{hasMore, last, groups}` (GH74 phase 2, after `rebuild_reset` has drained a batch).
+
+        Groups are written to shard 0 (other shards zeroed): a rebuild is a rare repair path, so it
+        consolidates shards; normal maintenance re-spreads on later writes."""
+        m = _trace().m
+        rows = self._source_batch(limit, cursor, m)
+        rname = m._fresh("src")
+        groups = m.fold(rows, key=Expr({"field": {"of": rname, "name": self.group_by}}),
+                        value=self._contribution(rname), row=rname)
+        stub = self._stub()
+        gname = m._fresh("grp")
+        with m.foreach(groups, gname):
+            gkey = Expr({"field": {"of": gname, "name": "key"}})
+            recount = Expr({"field": {"of": gname, "name": "value"}})
+            for s in range(self.shards):
+                fields: dict = {"key": gkey, "n": recount if s == 0 else 0}
+                eq: list = [gkey]
+                if self.shards > 1:
+                    fields["shard"] = s
+                    eq.append(s)
+                doc = m.get_or_insert(stub, index="by_key", eq=eq, key=gkey, n=0, **({"shard": s} if self.shards > 1 else {}))
+                # accumulate (+= recount-batch): a group may span batches, and reset drained every row first
+                m.patch(doc, key=gkey, n=doc.n + fields["n"], **({"shard": s} if self.shards > 1 else {}))
+        return obj(hasMore=rows.has_more, last=last_field(rows, "_creationTime"), groups=list_len(groups))
 
     def to_ir(self) -> dict:
         d: dict = {"kind": self.kind, "group_by": self.group_by}
@@ -146,7 +286,28 @@ class Aggregate:
             d["field"] = self.field
         if self.where is not None:
             d["where"] = _sub_row(self.where._ir, "row")
+        if self.shards > 1:
+            d["shards"] = self.shards
         return d
+
+
+class _AggregateAll:
+    """`Aggregate.all()`: bounded enumeration of maintained groups (GH76)."""
+
+    def __init__(self, agg: Aggregate):
+        self._agg = agg
+
+    def limit(self, n: int) -> Rows:
+        agg = self._agg
+        if not isinstance(n, int) or n < 1:
+            raise TraceError("aggregate .all().limit(n) needs a positive integer")
+        m = _trace().m
+        stub = agg._stub()
+        rows = m.read(stub).index("by_key").take(n)
+        _trace().plan.append({"table": stub.__table__, "index": "by_key", "eq": [], "limit": n, "max_reads": n + 1})
+        rname = m._fresh("agg")
+        return m.fold(rows, key=Expr({"field": {"of": rname, "name": "key"}}),
+                      value=Expr({"field": {"of": rname, "name": "n"}}), row=rname)
 
 
 # ---------------------------------------------------------------- table model
@@ -172,6 +333,9 @@ class Table(BaseModel):
 
     @classmethod
     def insert(cls, **fields: Any) -> "RowRef":
+        for k, v in fields.items():
+            if isinstance(v, Expr):
+                _reject_row(v._ir, f"{cls.__name__}.insert({k}=...)")
         m = _trace().m
         return RowRef(m.insert(cls, **fields)._name, cls)
 
@@ -204,6 +368,14 @@ class Query:
     def __init__(self, table: type, eq: dict):
         self.table, self.eq, self._desc = table, eq, False
         self._order: Optional[str] = None
+        self._filter: Optional[Expr] = None
+
+    def filter(self, cond: Any) -> "Query":
+        """Post-index condition on the scanned rows. `_` is the candidate row; explicit bindings give other rows."""
+        if not isinstance(cond, Expr):
+            raise TraceError("filter(cond) needs a traced condition, e.g. _.points > 5 (use & to combine)")
+        self._filter = cond if self._filter is None else (self._filter & cond)
+        return self
 
     def order_by(self, field: str) -> "Query":
         if field not in ("creation_time", "-creation_time"):
@@ -211,28 +383,49 @@ class Query:
         self._order, self._desc = field, field.startswith("-")
         return self
 
-    def _choose_index(self) -> tuple[str, list[str]]:
+    def _choose_index(self) -> tuple[str, list[str], list[str]]:
+        """(index name, eq fields bound by its prefix, residual fields). Most prefix fields wins, then the
+        shortest index, then declaration order. Residual fields filter after the scan (GH79)."""
         table, fields = self.table, list(self.eq)
         if not fields:
-            return "by_creation_time", []
-        indexes: dict = table.__indexes__
-        cands = [(name, f) for name, f in indexes.items() if len(f) >= len(fields) and set(f[: len(fields)]) == set(fields)]
+            return "by_creation_time", [], []
+        fset = set(fields)
+        cands = []
+        for name, f in table.__indexes__.items():
+            m = 0
+            while m < len(f) and f[m] in fset:
+                m += 1
+            if m:
+                cands.append((name, f, m))
         if not cands:
             want = ", ".join(repr(f) for f in fields)
             raise TraceError(f"no index serves {table.__name__}.where({', '.join(fields)}): add `Index({want})` to {table.__name__}")
-        cands.sort(key=lambda c: len(c[1]))   # shortest covering index; ties keep declaration order (stable sort)
-        if self._order and len(cands[0][1]) != len(fields):
-            raise TraceError(f"order_by({self._order!r}) needs an index on exactly {fields}; add `Index({', '.join(repr(f) for f in fields)})`")
-        return cands[0][0], list(cands[0][1][: len(fields)])
+        cands.sort(key=lambda c: (-c[2], len(c[1])))   # most eq fields bound, then shortest; stable for ties
+        name, f, m = cands[0]
+        order = list(f[:m])
+        residual = [x for x in fields if x not in order]
+        if self._order and (residual or len(f) != len(fields)):
+            raise TraceError(f"order_by({self._order!r}) needs an index on exactly {fields}; add `Index({', '.join(repr(x) for x in fields)})`")
+        return name, order, residual
 
     def limit(self, n: int) -> "BoundRows":
         if not isinstance(n, int) or n < 1:
             raise TraceError("limit(n) needs a positive integer: every read is bounded")
+        for k, v in self.eq.items():
+            if isinstance(v, Expr):
+                _reject_row(v._ir, f"{self.table.__name__}.where({k}=...)")
         t = _trace()
-        index, order = self._choose_index()
+        index, order, residual = self._choose_index()
         rb = t.m.read(self.table).index(index).eq(*[self.eq[f] for f in order]).desc(self._desc)
+        filt = self._filter
+        for f in residual:
+            cond = Expr({"op": "eq", "args": [{"field": {"of": "$row", "name": f}}, _coerce(self.eq[f])]})
+            filt = cond if filt is None else (filt & cond)
+        if filt is not None:
+            rb.filter(filt._ir)
         rows = rb.take(n)
-        t.plan.append({"table": self.table.__table__, "index": index, "eq": order, "desc": self._desc, "limit": n, "max_reads": n + 1})
+        t.plan.append({"table": self.table.__table__, "index": index, "eq": order, "desc": self._desc, "limit": n, "max_reads": n + 1,
+                       "filter_fields": residual, "has_filter": filt is not None})
         return BoundRows(rows._name, self.table)
 
 
@@ -377,6 +570,8 @@ def schema_ts(*tables: type) -> str:
         idx = "".join(f'.index("{n}", {list(fs)!r})'.replace("'", '"') for n, fs in t.__indexes__.items())
         out.append(f"  {t.__table__}: defineTable({{\n" + "\n".join(fields) + f"\n  }}){idx},")
         for a in t.__aggregates__.values():
-            out.append(f'  agg_{a.name}: defineTable({{\n    key: {vals[a.group_by]},\n    n: v.number(),\n  }}).index("by_key", ["key"]),')
+            shard_field = "\n    shard: v.optional(v.number())," if a.shards > 1 else ""
+            shard_index = ', "shard"' if a.shards > 1 else ""
+            out.append(f'  agg_{a.name}: defineTable({{\n    key: {vals[a.group_by]},\n    n: v.number(),{shard_field}\n  }}).index("by_key", ["key"{shard_index}]),')
     out.append("});")
     return "\n".join(out) + "\n"

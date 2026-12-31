@@ -125,10 +125,25 @@ def op_kind(name: String) raises -> Int:
     if name == "ends_with": return E_ENDS_WITH
     if name == "contains": return E_CONTAINS
     if name == "first_field": return E_FIRST_FIELD
+    if name == "last_field": return E_LAST_FIELD
+    if name == "list_len": return E_LIST_LEN
+    if name == "mod": return E_MOD
     raise Error("lower: unknown op " + name)
 
 
 def lower_expr(mut st: Store, mut lw: Lower, o: PythonObject, refs: PythonObject) raises -> Int:
+    if "obj" in o:
+        var ns = List[String]()
+        var roots = List[Int]()
+        for k in o["obj"]:
+            ns.append(String(k))
+            roots.append(lower_expr(st, lw, o["obj"][k], refs))
+        return lw.prog.e(E_OBJ, names=ns, idxs=roots)
+    if "list" in o:
+        var roots2 = List[Int]()
+        for x in o["list"]:
+            roots2.append(lower_expr(st, lw, x, refs))
+        return lw.prog.e(E_LIST, idxs=roots2)
     if "lit" in o:
         return lw.prog.e(E_LIT, a=to_value(st, o["lit"], refs))
     if "absent" in o:
@@ -145,14 +160,14 @@ def lower_expr(mut st: Store, mut lw: Lower, o: PythonObject, refs: PythonObject
         var args = o["args"]
         if kind == E_NOW:
             return lw.prog.e(E_NOW)
-        if kind == E_FIRST_FIELD:
-            return lw.prog.e(E_FIRST_FIELD, a=lw.slot(String(args[0]["var"]), False), name=String(args[1]["lit"]))
+        if kind == E_FIRST_FIELD or kind == E_LAST_FIELD:
+            return lw.prog.e(kind, a=lw.slot(String(args[0]["var"]), False), name=String(args[1]["lit"]))
         if kind == E_HAS_MORE or kind == E_ID_OF:
             return lw.prog.e(kind, a=lw.slot(String(args[0]["var"]), False))
         if kind == E_HAS_MORE:
             return lw.prog.e(E_HAS_MORE, a=lw.slot(String(args[0]["var"]), False))
         var a = lower_expr(st, lw, args[0], refs)
-        if kind == E_NOT or kind == E_IS_ABSENT or kind == E_LENGTH or kind == E_LOWER or kind == E_UPPER:
+        if kind == E_NOT or kind == E_IS_ABSENT or kind == E_LENGTH or kind == E_LOWER or kind == E_UPPER or kind == E_LIST_LEN:
             return lw.prog.e(kind, a=a)
         var b = lower_expr(st, lw, args[1], refs)
         if kind == E_IF:
@@ -196,7 +211,12 @@ def lower_stmts(mut st: Store, mut lw: Lower, stmts: PythonObject, refs: PythonO
                 flags |= 2
             if "desc" in b and Bool(b["desc"]):
                 flags |= 4
-            lw.prog.s_read(lw.slot(String(b["as"]), True), find_index(st, String(b["table"]), String(b["index"])), eq, lo, hi, flags, Int(py=b["take"]))
+            var filt = -1
+            var row_slot = -1
+            if "filter" in b:
+                row_slot = lw.slot("$row", True)
+                filt = lower_expr(st, lw, b["filter"], refs)
+            lw.prog.s_read(lw.slot(String(b["as"]), True), find_index(st, String(b["table"]), String(b["index"])), eq, lo, hi, flags, Int(py=b["take"]), filt, row_slot)
         elif "require" in s:
             var b = s["require"]
             lw.prog.s(S_REQUIRE, e=lower_expr(st, lw, b["cond"], refs), name=String(b["code"]))
@@ -241,6 +261,25 @@ def lower_stmts(mut st: Store, mut lw: Lower, stmts: PythonObject, refs: PythonO
             var at = len(lw.prog.st) - 1
             lower_stmts(st, lw, b["body"], refs)
             lw.prog.st[at].body_end = len(lw.prog.st)
+        elif "fold" in s:
+            var b = s["fold"]
+            var in_slot = lw.slot(String(b["in"]), False)
+            var row_slot = lw.slot(String(b["as"]), True)
+            var into_slot = lw.slot(String(b["into"]), True)
+            var key_e = lower_expr(st, lw, b["key"], refs)
+            var val_e = lower_expr(st, lw, b["value"], refs)
+            lw.prog.s_fold(in_slot, row_slot, into_slot, key_e, val_e)
+        elif "append" in s:
+            var b = s["append"]
+            var ex = lower_expr(st, lw, b["value"], refs)
+            lw.prog.s(S_APPEND, slot=lw.slot(String(b["to"]), False), e=ex)
+        elif "when" in s:
+            var b = s["when"]
+            var cond = lower_expr(st, lw, b["cond"], refs)
+            lw.prog.s_when(cond, len(lw.prog.st) + 1, 0)
+            var at2 = len(lw.prog.st) - 1
+            lower_stmts(st, lw, b["body"], refs)
+            lw.prog.st[at2].body_end = len(lw.prog.st)
         elif "return" in s:
             lw.prog.s(S_RETURN, e=lower_expr(st, lw, s["return"], refs))
         else:

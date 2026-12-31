@@ -38,7 +38,9 @@ class Task(Table):
 The counter lives in a hidden system table keyed by the group value; the compiler injects `predicate(after) - predicate(before)` deltas into every write to the table (insert/patch/delete/upsert/bulk loops, group-key moves decrement the old group and increment the new one), in the same transaction, so counts are exact. First version: `count` and `sum`; `min/max` become ordered-index reads. Opt-in sharding (`shards=N`) for hot groups. Safety net: `verify` (recount vs maintained) and bounded-batch `rebuild`. Tested by fuzzing random writes and asserting maintained == fresh recount on the Mojo evaluator and on real Convex. Bounds analysis includes the extra read/write per affected write. **Reading (decided): a method on the table**: `Task.open_per_owner.get(key)` (0 if the group has no entry) and `.all().limit(n)`; usable in queries (live) and mutations (guards).
 
 ### B. How users write server logic
-**DECIDED (user): verbs only** (dataframe style, Ibis/Narwhals-inspired): `Task.get(id).update(done=~_.done)`, `Task.where(done=True).limit(500).delete()`, guards via `require(cond, "code")`, multi-step logic as a sequence of verb calls. No AST transpiler. `_` = the row being updated. The B1 builder stays an internal IR layer only. Open details: exact verb names, how `where` picks an index (item C).
+**DECIDED (user): verbs only** (dataframe style, Ibis/Narwhals-inspired): `Task.get(id).update(done=~_.done)`, `Task.where(done=True).limit(500).delete()`, guards via `require(cond, "code")`, multi-step logic as a sequence of verb calls. No AST transpiler. The B1 builder stays an internal IR layer only. Index choice: item C.
+
+**Verb names frozen (GH80):** `get`, `insert`, `where`, `filter`, `order_by`, `limit`, `update`, `delete`, plus `require` and `.has_more`. No aliases; renaming after this point is a breaking change. **`_` semantics frozen (GH80):** `_` is always the current row, row-local only — the row being updated in `update(...)` values (bulk included), the candidate row in `filter(...)`, the row being aggregated in `Aggregate(where=...)`. `_` never binds another row or table, so it cannot express cross-row references; those use explicit bindings (`t = Task.get(id)`, then `t.field`), which work inside `update(...)` and `filter(...)`. `_` in `insert(...)` fields or `where(...)` values is a trace error.
  (mutations and queries)
 | Option | Sketch | Notes |
 |---|---|---|
@@ -49,7 +51,9 @@ The counter lives in a hidden system table keyed by the group value; the compile
 These are not exclusive: B1 is the IR-facing layer, B2/B4 could compile down to it.
 
 ### C. Reads: explicit index or inferred?
-**DECIDED (user): inferred only, with `.explain()`** (matches Ibis/Narwhals/Malloy, which never name indexes). The compiler picks the shortest index covering all filters (ties: declaration order). A filter no index serves is an error naming the `Index(...)` to add; never a full scan. No `.using()` for now (can be added later without breaking users). Residual filters (index narrows, remaining condition filters) are not decided yet.
+**DECIDED (user): inferred only, with `.explain()`** (matches Ibis/Narwhals/Malloy, which never name indexes). The compiler picks the index whose prefix binds the most `where(...)` equality fields (ties: shortest index, then declaration order). A `where(...)` no index prefix serves at all is an error naming the `Index(...)` to add; never a full scan. No `.using()` for now (can be added later without breaking users).
+
+**Residual filters decided (GH79): post-index filter.** When the chosen index covers only a prefix of the equality fields, the leftover fields become a post-index filter on the scanned rows (the Convex model: everything scanned counts as read), and `.filter(cond)` conditions join the same filter. No exact-cover index is required. `limit(n)` bounds rows *scanned* (the index range), before filtering, so the read bound stays `limit + 1` and `.explain()` reports `filter_fields`/`has_filter` per read; `has_more` means the scan hit the limit. The one exception: `order_by(...)` still needs an index on exactly the `where(...)` fields. This needs no backend support beyond generated TS: the emitter collects the bounded scan and filters in JS, identical in the Mojo evaluator.
 
 Convex only supports index ranges. `select(Task).where(Task.owner == x)` can be compiled to `by_owner.eq(x)` by index selection, or users name the index. Options: explicit only (honest, matches Convex), inferred with an error when no index fits (SQLAlchemy feel), or both.
 
@@ -103,13 +107,21 @@ Pick or react to A–F (even "A1, B1+B2, C both, D3, F typed (E is decided: gene
 | Decision | State |
 | --- | --- |
 | A: `Table(BaseModel)`, `Index`, aliased `id`/`creation_time` | built, traced + codegen tested |
-| B: verbs `get/insert/where().limit().update()/delete()`, `_` row placeholder | built (verbs only, no transpiler) |
-| C: index inference + `explain()` | built; shortest covering index, error names the `Index(...)` to add; residual filters still undecided |
+| B: verbs `get/insert/where().filter().order_by().limit().update()/delete()`, `require`, `.has_more` | built, names frozen (GH80); `_` row-local only (updated/filtered/aggregated row), cross-row via explicit bindings, `_` in `insert`/`where` values is a trace error |
+| C: index inference + `explain()` | built; most-bound prefix wins (ties: shortest, declaration order), error names the `Index(...)` to add; residual filters decided (GH79): post-index filter, `limit` bounds scanned rows, `explain()` shows `filter_fields`/`has_filter` |
 | F1: `Id[Task]` | built; emits `v.id("tasks")` |
 | F2: `Require` classes | built; `Database` maps `require:<code>` errors back to the class |
 | G: internal functions + admin key | built (default; `public=True` opts out); `Database(admin_key=)`; hosted deploy-key behaviour untested |
 | H: strings | built, fuzzed |
-| Aggregates: declaration, `.get(key)`, count/sum | built; `verify`, `rebuild`, `shards=N`, `.all().limit(n)` not yet |
-| D2: `live(...)` | not built; needs a live-socket test (resubscribe on arg change, session cleanup) |
+| Aggregates: declaration, `.get(key)`, count/sum | built |
+| Aggregates: `verify` (GH73), bounded-batch `rebuild` (GH74), `shards=N` (GH75), `.all().limit(n)` (GH76) | built on a group+sum `fold` IR op (IR.md 8b), both evaluators; batch limits are traced constants chosen for Convex Cloud transaction limits |
+| D2: `live(...)` | runtime built (`convex_orm/live.py`); resubscribe-on-arg-change + session cleanup verified over real websockets: `probe15.py` (LiveQuery vs local backend), `probe16_reflex_live.py` (real `rx.State` via Reflex's state manager, reflex 0.12.1), and unit tests (`python/test_live.py`); browser-UI e2e in a served Reflex app not done |
 
-Open: residual filters, exact verb names, `_` semantics beyond "the row being updated", and whether the demo (`convex-reflex`) moves to this layer.
+Rebuild protocol (GH74): trace `reset`/`apply` programs from `Aggregate.rebuild_reset(limit, cursor)` /
+`rebuild_apply(limit, cursor)`, then `Database.rebuild_all(reset, apply)` loops bounded batches
+(`{hasMore, last}` cursor over `_creationTime`) until done — one Convex transaction per batch.
+Apply accumulates per batch (a group may span batches) after reset drains all counter rows.
+
+Open: adopt `live()` (D2) in the demo once built — tracked in #77, not here. (Residual filters, verb names, and `_` semantics settled in GH79/GH80.)
+
+Demo (`convex-reflex`, separate repo elviskahoro/convex-reflex): already on this layer — `web/tasks_model.py` defines `Task(Table)`, `Id[Task]` args, `where(...).limit(...).delete()`, maintained `Aggregate` counts, `Require` classes; reads are browser-direct Convex subscriptions and server-side paths use `Database.watch/query/mutate` (D1). Its vendored `vendors/convex-orm` is a git subtree of upstream elviskahoro/convex-orm; this monorepo copy is synced from that upstream (canononical args, `viewer()`/`auth=True`, native-client `Database`). Remaining demo item: adopt `live()` (D2) once built — tracked in #77, not here.

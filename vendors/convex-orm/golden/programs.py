@@ -15,7 +15,7 @@ SCHEMA = {"tables": {   # fields mirror probes/convex-semantics/convex/schema.ts
               "fields": {"text": {"type": "string", "optional": True}, "done": {"type": "boolean", "optional": True},
                          "owner": {"type": "string", "optional": True}, "rank": {"type": "number", "optional": True},
                          "flag": {"type": "boolean", "optional": True}}},
-    "notes": {"indexes": {"by_owner": ["owner"]},
+    "notes": {"indexes": {"by_owner": ["owner"], "by_creation_time": ["_creationTime"]},
               "fields": {"owner": {"type": "string"}, "done": {"type": "boolean"}, "points": {"type": "number"}},
               "aggregates": {
                   "open_per_owner": {"kind": "count", "group_by": "owner",
@@ -24,6 +24,11 @@ SCHEMA = {"tables": {   # fields mirror probes/convex-semantics/convex/schema.ts
                   "open_points": {"kind": "sum", "group_by": "owner", "field": "points",
                                   "where": {"op": "eq", "args": [{"field": {"of": "row", "name": "done"}}, {"lit": False}]}}}},
     "users": {"indexes": {"by_email": ["email"]}, "fields": {"email": {"type": "string"}, "visits": {"type": "number", "optional": True}}},
+    "shnotes": {"indexes": {"by_owner": ["owner"], "by_creation_time": ["_creationTime"]},
+                "fields": {"owner": {"type": "string"}, "done": {"type": "boolean"}, "points": {"type": "number"}},
+                "aggregates": {
+                    "open_sharded": {"kind": "count", "group_by": "owner", "shards": 3,
+                                     "where": {"op": "eq", "args": [{"field": {"of": "row", "name": "done"}}, {"lit": False}]}}}},
 }}
 
 PROGRAMS = {
@@ -119,6 +124,15 @@ PROGRAMS = {
             {"return": op("has_more", var("rows"))},
         ],
     },
+    # GH79: residual filter after the index scan; take bounds scanned rows, $row is the candidate row.
+    "residual_filter": {
+        "args": ["owner"],
+        "body": [
+            {"read": {"as": "rows", "table": "tasks", "index": "by_owner", "eq": [arg("owner")], "take": 3,
+                      "filter": op("eq", field("$row", "done"), lit(False))}},
+            {"foreach": {"in": "rows", "as": "r", "body": [{"patch": {"doc": "r", "set": {"flag": lit(True)}}}]}},
+        ],
+    },
 }
 
 
@@ -205,3 +219,83 @@ PROGRAMS["add_task_for"] = {
     "args": ["owner", "text"],
     "body": [{"insert": {"as": "t", "table": "tasks", "fields": {"owner": arg("owner"), "text": arg("text")}}}],
 }
+
+# --- GH73-76: fold-based aggregate verify / rebuild / enumerate / shards (hand IR mirroring model.py) ---
+def _fold(groups_in, row, key_field, value_expr, into):
+    return {"fold": {"in": groups_in, "as": row, "key": field(row, key_field), "value": value_expr, "into": into}}
+
+def _open_contrib(row):
+    return op("if", op("eq", field(row, "done"), lit(False)), lit(1), lit(0))
+
+def _maintained(agg_table, key_expr, shards=1, tag="m"):
+    """Stmts computing maintained value into a let; returns the let expr."""
+    out = []
+    if shards == 1:
+        out.append({"read": {"as": tag + "rows", "table": agg_table, "index": "by_key", "eq": [key_expr], "take": 1}})
+        out.append({"let": {"as": tag + "v", "expr": op("coalesce", op("first_field", var(tag + "rows"), lit("n")), lit(0))}})
+    else:
+        out.append({"read": {"as": tag + "rows", "table": agg_table, "index": "by_key", "eq": [key_expr], "take": shards}})
+        out.append(_fold(tag + "rows", tag + "r", "key", field(tag + "r", "n"), tag + "fold"))
+        out.append({"let": {"as": tag + "v", "expr": op("coalesce", op("first_field", var(tag + "fold"), lit("value")), lit(0))}})
+    return out, var(tag + "v")
+
+def _verify_program(src, agg_table, shards=1):
+    body = [{"read": {"as": "rows", "table": src, "index": "by_creation_time", "eq": [], "take": 500}},
+            _fold("rows", "r", "owner", _open_contrib("r"), "groups"),
+            {"let": {"as": "drift", "expr": {"list": []}}}]
+    mstmts, mexpr = _maintained(agg_table, field("g", "key"), shards, "m")
+    body.append({"foreach": {"in": "groups", "as": "g", "body": mstmts + [
+        {"when": {"cond": op("ne", mexpr, field("g", "value")), "body": [
+            {"append": {"to": "drift", "value": {"obj": {"key": field("g", "key"), "maintained": mexpr, "recount": field("g", "value")}}}}]}}]}})
+    body.append({"return": var("drift")})
+    return {"args": [], "body": body}
+
+PROGRAMS["verify_open"] = _verify_program("notes", "agg_open_per_owner")
+PROGRAMS["verify_sharded"] = _verify_program("shnotes", "agg_open_sharded", shards=3)
+
+PROGRAMS["recount_open"] = {"args": [], "body": [
+    {"read": {"as": "rows", "table": "notes", "index": "by_creation_time", "eq": [], "take": 500}},
+    _fold("rows", "r", "owner", _open_contrib("r"), "groups"),
+    {"return": var("groups")}]}
+
+PROGRAMS["all_open"] = {"args": [], "body": [
+    {"read": {"as": "rows", "table": "agg_open_per_owner", "index": "by_key", "eq": [], "take": 50}},
+    _fold("rows", "r", "key", field("r", "n"), "groups"),
+    {"return": var("groups")}]}
+
+PROGRAMS["corrupt_agg"] = {"args": ["owner", "n"], "body": [
+    {"read": {"as": "rows", "table": "agg_open_per_owner", "index": "by_key", "eq": [arg("owner")], "take": 1}},
+    {"foreach": {"in": "rows", "as": "r", "body": [{"patch": {"doc": "r", "set": {"n": arg("n")}}}]}}
+]}
+
+PROGRAMS["delete_agg"] = {"args": ["owner"], "body": [
+    {"read": {"as": "rows", "table": "agg_open_per_owner", "index": "by_key", "eq": [arg("owner")], "take": 1}},
+    {"foreach": {"in": "rows", "as": "r", "body": [{"delete": "r"}]}}
+]}
+
+PROGRAMS["reset_agg"] = {"args": ["cursor"], "body": [
+    {"read": {"as": "rows", "table": "agg_open_per_owner", "index": "by_creation_time", "eq": [],
+              "lo": arg("cursor"), "take": 2}},
+    {"foreach": {"in": "rows", "as": "r", "body": [{"delete": "r"}]}},
+    {"return": {"obj": {"hasMore": op("has_more", var("rows")), "last": op("last_field", var("rows"), lit("_creationTime"))}}}]}
+# cursor=None (null) as lo: null sorts before every number in Convex order, so the first batch reads from the start.
+
+PROGRAMS["apply_agg"] = {"args": ["cursor"], "body": [
+    {"read": {"as": "rows", "table": "notes", "index": "by_creation_time", "eq": [], "lo": arg("cursor"), "take": 2}},
+    _fold("rows", "r", "owner", _open_contrib("r"), "groups"),
+    {"foreach": {"in": "groups", "as": "g", "body": [
+        {"get_or_insert": {"as": "a", "table": "agg_open_per_owner", "index": "by_key", "eq": [field("g", "key")],
+                           "fields": {"key": field("g", "key"), "n": lit(0)}}},
+        {"patch": {"doc": "a", "set": {"n": op("add", field("a", "n"), field("g", "value"))}}},
+    ]}},
+    {"return": {"obj": {"hasMore": op("has_more", var("rows")), "last": op("last_field", var("rows"), lit("_creationTime")), "groups": op("list_len", var("groups"))}}},
+]}
+
+PROGRAMS["add_shnote"] = {"args": ["owner", "done", "points"], "body": [
+    {"insert": {"as": "n", "table": "shnotes", "fields": {"owner": arg("owner"), "done": arg("done"), "points": arg("points")}}}]}
+PROGRAMS["sharded_count_n"] = {"args": ["owner"], "body":
+    _maintained("agg_open_sharded", arg("owner"), shards=3, tag="s")[0] + [{"return": var("sv")}]}
+PROGRAMS["all_sharded"] = {"args": [], "body": [
+    {"read": {"as": "rows", "table": "agg_open_sharded", "index": "by_key", "eq": [], "take": 50}},
+    _fold("rows", "r", "key", field("r", "n"), "groups"),
+    {"return": var("groups")}]}

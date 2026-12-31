@@ -93,6 +93,32 @@ class Database:
     async def mutate(self, program: Program, **args: Any) -> Any:
         return await self._call("mutation", program, args)
 
+    async def rebuild_all(self, reset: Program, apply: Program) -> dict:
+        """Drive a bounded-batch aggregate rebuild (GH74) to completion on Convex Cloud.
+
+        `reset`/`apply` are traced programs shaped like `Aggregate.rebuild_reset()` /
+        `Aggregate.rebuild_apply()` (arg `cursor` only; batch size baked in at trace time;
+        return `{hasMore, last, ...}`). Each batch is one transaction, so the whole-table
+        pass fits Cloud per-transaction limits at any table size.
+        Returns {"reset_batches": n, "apply_batches": m}."""
+        cursor = None
+        reset_batches = 0
+        while True:
+            r = await self.mutate(reset, cursor=cursor)
+            reset_batches += 1
+            if not r["hasMore"]:
+                break
+            cursor = r["last"]
+        cursor = None
+        apply_batches = 0
+        while True:
+            r = await self.mutate(apply, cursor=cursor)
+            apply_batches += 1
+            if not r["hasMore"]:
+                break
+            cursor = r["last"]
+        return {"reset_batches": reset_batches, "apply_batches": apply_batches}
+
     async def query(self, program: Program, **args: Any) -> Any:
         return await self._call("query", program, args)
 

@@ -40,7 +40,7 @@ Flat arena: nodes stored in an array and referenced by integer id. This serialis
 - `index` must exist in the schema; `eq` is a prefix of its fields; at most one range, on the next field.
 - `take` is a required constant (bounds the read set and Convex's per-transaction limits; the local backend warns at 32,000 documents read and allowed 9,000 writes and 29,000 reads in one function, so hard limits are still **[unverified]**).
 - Result carries `has_more` (read hit `take`), exposed through `HasMore(read_var)`.
-- `filter` is applied after the index range; every scanned document still counts as read.
+- `filter` is applied after the index range and after `take`: `take` bounds rows scanned, the filter then drops non-matching scanned rows, and every scanned document counts as read (the static bound stays `take + 1`). `has_more` reports whether the scan exceeded `take`, before filtering. Inside `filter`, `Field($row, name)` is the candidate row (GH79/GH80: `_` in the Python layer); other field refs use ordinary bindings.
 
 **Stmt**
 - `Let(name, expr)`, `Get(name, table, id_expr)` (yields `Optional[Doc]`).
@@ -103,7 +103,8 @@ Plain dicts/lists/scalars (JSON-compatible). Variables are named; the lowering a
 Program  = {"args": [name...], "arg_types"?: {name: {"type": "number"|"string"|"boolean", "optional"?: true}}, "body": [Stmt...]}
 Expr     = {"lit": scalar}            # number | string | bool | null  (absent: {"absent": true})
          | {"arg": name} | {"var": name} | {"field": {"of": var, "name": str}}
-         | {"op": opname, "args": [Expr...]}   # add sub mul div eq ne lt le gt ge and or not if coalesce is_absent min max concat has_more
+         | {"obj": {field: Expr}} | {"list": [Expr...]}
+         | {"op": opname, "args": [Expr...]}   # add sub mul div mod eq ne lt le gt ge and or not if coalesce is_absent min max concat has_more list_len first_field last_field now id_of length lower upper starts_with ends_with contains
 Stmt     = {"let": {"as": name, "expr": Expr}}
          | {"get": {"as": name, "table": t, "id": Expr}}
          | {"read": {"as": name, "table": t, "index": ix, "eq": [Expr], "lo"?: Expr, "hi"?: Expr, "lo_incl"?: bool, "hi_incl"?: bool, "desc"?: bool, "take": int}}
@@ -113,6 +114,9 @@ Stmt     = {"let": {"as": name, "expr": Expr}}
          | {"delete": var}
          | {"upsert" | "get_or_insert": {"as": name, "table": t, "index": ix, "eq": [Expr], "fields": {field: Expr}}}
          | {"foreach": {"in": var, "as": name, "index"?: name, "body": [Stmt...]}}
+         | {"fold": {"in": var, "as": name, "key": Expr, "value": Expr, "into": name}}   # group+sum over a read's rows -> sorted [{key, value}]
+         | {"append": {"to": var, "value": Expr}}
+         | {"when": {"cond": Expr, "body": [Stmt...]}}
          | {"return": Expr}
 Schema   = {"tables": {t: {"indexes": {ix: [field...]}, "fields"?: {name: {"type": "number"|"string"|"boolean", "optional"?: true}}}}}
 ```

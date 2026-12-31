@@ -114,8 +114,28 @@ def _pred(a: PythonObject, fields: PythonObject) raises -> PythonObject:
     return d
 
 
-def _bump(mut out: PythonObject, agg: PythonObject, gvar: String, delta: PythonObject, tag: String) raises:
-    """counter[group].n += delta, creating the counter row (n = 0) if the group is new."""
+def _agg_shards(a: PythonObject) raises -> Int:
+    return Int(py=a["shards"]) if "shards" in a else 1
+
+
+def _shard_expr(n: Int) raises -> PythonObject:
+    """Per-write shard choice: `now mod N`. Placement is unobservable (reads sum shards), so any
+    deterministic-per-transaction choice is correct; `now` spreads concurrent writers across shards."""
+    var d = Python.dict()
+    d["op"] = "mod"
+    var args = Python.list()
+    var now = Python.dict()
+    now["op"] = "now"
+    now["args"] = Python.list()
+    args.append(now)
+    args.append(_lit(n))
+    d["args"] = args
+    return d
+
+
+def _bump(mut out: PythonObject, agg: PythonObject, gvar: String, delta: PythonObject, tag: String, a: PythonObject) raises:
+    """counter[group].n += delta, creating the counter row (n = 0) if the group is new.
+    With `shards=N` the bump lands on shard `now mod N` of the group (index by_key = [key, shard])."""
     var r = tag + "_r"
     var gb = Python.dict()
     gb["as"] = r
@@ -123,10 +143,15 @@ def _bump(mut out: PythonObject, agg: PythonObject, gvar: String, delta: PythonO
     gb["index"] = "by_key"
     var eq = Python.list()
     eq.append(_var(gvar))
-    gb["eq"] = eq
     var gf = Python.dict()
     gf["key"] = _var(gvar)
     gf["n"] = _lit(0)
+    var nsh = _agg_shards(a)
+    if nsh > 1:
+        var se = _shard_expr(nsh)
+        eq.append(se)
+        gf["shard"] = se
+    gb["eq"] = eq
     gb["fields"] = gf
     out.append(_stmt("get_or_insert", gb))
     var pb = Python.dict()
@@ -178,7 +203,7 @@ def _expand_stmts(stmts: PythonObject, schema: PythonObject, mut vars_table: Pyt
                         raise Error("aggregates: insert omits group field '" + String(a["group_by"]) + "'")
                     out.append(_let(tag + "_g", b["fields"][a["group_by"]]))
                     out.append(_let(tag + "_p", _pred(a, b["fields"])))
-                    _bump(out, name, tag + "_g", _var(tag + "_p"), tag)
+                    _bump(out, name, tag + "_g", _var(tag + "_p"), tag, a)
         elif "patch" in s or "delete" in s:
             var is_patch = "patch" in s
             var b = s["patch"] if is_patch else Python.dict()
@@ -227,11 +252,11 @@ def _expand_stmts(stmts: PythonObject, schema: PythonObject, mut vars_table: Pyt
                             newf[f] = _field(cur, f)
                     out.append(_let(tag + "_og", oldf[a["group_by"]]))
                     out.append(_let(tag + "_op", _pred(a, oldf)))
-                    _bump(out, name, tag + "_og", _op("sub", _lit(0), _var(tag + "_op")), tag + "o")
+                    _bump(out, name, tag + "_og", _op("sub", _lit(0), _var(tag + "_op")), tag + "o", a)
                     if is_patch:
                         out.append(_let(tag + "_ng", newf[a["group_by"]]))
                         out.append(_let(tag + "_np", _pred(a, newf)))
-                        _bump(out, name, tag + "_ng", _var(tag + "_np"), tag + "n")
+                        _bump(out, name, tag + "_ng", _var(tag + "_np"), tag + "n", a)
             out.append(s)
         elif "foreach" in s:
             var f = s["foreach"]
@@ -242,6 +267,13 @@ def _expand_stmts(stmts: PythonObject, schema: PythonObject, mut vars_table: Pyt
                 nf[k] = f[k]
             nf["body"] = _expand_stmts(f["body"], schema, vars_table, counter)
             out.append(_stmt("foreach", nf))
+        elif "when" in s:
+            var w = s["when"]
+            var nw = Python.dict()
+            for k in w:
+                nw[k] = w[k]
+            nw["body"] = _expand_stmts(w["body"], schema, vars_table, counter)
+            out.append(_stmt("when", nw))
         else:
             out.append(s)
     return out
@@ -263,7 +295,12 @@ def expand(programs: PythonObject, schema: PythonObject) raises -> PythonObject:
             var ixs = Python.dict()
             var ix = Python.list()
             ix.append("key")
+            if _agg_shards(a) > 1:
+                ix.append("shard")
             ixs["by_key"] = ix
+            var cix = Python.list()
+            cix.append("_creationTime")
+            ixs["by_creation_time"] = cix   # every Convex table has it; the evaluator needs it explicit (reset paging)
             hidden["indexes"] = ixs
             var fs = Python.dict()
             var kf = Python.dict()
@@ -272,6 +309,11 @@ def expand(programs: PythonObject, schema: PythonObject) raises -> PythonObject:
             var nfld = Python.dict()
             nfld["type"] = "number"
             fs["n"] = nfld
+            if _agg_shards(a) > 1:
+                var sf = Python.dict()
+                sf["type"] = "number"
+                sf["optional"] = True
+                fs["shard"] = sf
             hidden["fields"] = fs
             new_schema["tables"]["agg_" + String(name)] = hidden
     var out_programs = Python.dict()

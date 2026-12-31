@@ -77,6 +77,8 @@ class Expr:
     def __rsub__(self, o): return _op("sub", o, self)
     def __mul__(self, o): return _op("mul", self, o)
     def __rmul__(self, o): return _op("mul", o, self)
+    def __mod__(self, o): return _op("mod", self, o)
+    def __rmod__(self, o): return _op("mod", o, self)
     def __truediv__(self, o): return _op("div", self, o)
     def __rtruediv__(self, o): return _op("div", o, self)
     def __eq__(self, o): return _op("eq", self, o)  # type: ignore[override]
@@ -105,6 +107,29 @@ class Expr:
 
 def if_(cond, then, otherwise) -> Expr:
     return _op("if", cond, then, otherwise)
+
+
+def obj(**fields: Any) -> Expr:
+    """Object literal expression: `obj(key=g.key, recount=2)` -> `{"obj": {"key": ..., "recount": ...}}`."""
+    return Expr({"obj": {k: _coerce(v) for k, v in fields.items()}})
+
+
+def list_of(*items: Any) -> Expr:
+    return Expr({"list": [_coerce(x) for x in items]})
+
+
+def list_len(x: Any) -> Expr:
+    return _op("list_len", x)
+
+
+def last_field(rows: Any, name: str) -> Expr:
+    rows_ir = rows._ir if isinstance(rows, Expr) else {"var": rows._name}
+    return Expr({"op": "last_field", "args": [rows_ir, {"lit": name}]})
+
+
+def first_field(rows: Any, name: str) -> Expr:
+    rows_ir = rows._ir if isinstance(rows, Expr) else {"var": rows._name}
+    return Expr({"op": "first_field", "args": [rows_ir, {"lit": name}]})
 
 
 # ---------------------------------------------------------------- schema
@@ -205,6 +230,10 @@ class Rows:
         return Expr({"op": "has_more", "args": [{"var": self._name}]})
 
 
+class FoldRows(Rows):
+    """Result of `m.fold(...)`: a list of `{key, value}` objects. Usable in `foreach` and as a return value."""
+
+
 class ReadBuilder:
     def __init__(self, m: "Mutation", table: type[Table], name: str):
         self._m, self._table, self._name = m, table, name
@@ -215,6 +244,7 @@ class ReadBuilder:
     def lo(self, v, inclusive: bool = False): self._d["lo"] = _coerce(v); self._d["lo_incl"] = inclusive; return self
     def hi(self, v, inclusive: bool = False): self._d["hi"] = _coerce(v); self._d["hi_incl"] = inclusive; return self
     def desc(self, on: bool = True): self._d["desc"] = on; return self
+    def filter(self, ir): self._d["filter"] = ir; return self   # post-index filter, applied to scanned rows (IR.md)
 
     def take(self, n: int) -> Rows:
         if "index" not in self._d:
@@ -287,8 +317,31 @@ class Mutation:
     def foreach(self, rows: Rows, name: str = "r", index: Optional[str] = None):
         return _Foreach(self, rows, name, index)
 
+    def fold(self, rows: Rows, *, key, value, row: str = "r", name: Optional[str] = None, into: Optional[str] = None) -> "FoldRows":
+        """Group+sum fold over a read: `{"fold": ...}` -> list of `{key, value}` sorted by key (Convex order).
+
+        `key`/`value` are expressions over the row named `row`. This is the recount primitive behind
+        aggregate verify/rebuild/enumerate (GH73-76, IR.md 8b). Bounded by the input read's `take`."""
+        out = into or self._fresh("fold")
+        self._emit({"fold": {"in": rows._name, "as": row, "key": _coerce(key), "value": _coerce(value), "into": out}})
+        return FoldRows(out)
+
+    def new_list(self, name: Optional[str] = None) -> Expr:
+        name = name or self._fresh("lst")
+        self._emit({"let": {"as": name, "expr": {"list": []}}})
+        return Expr({"var": name})
+
+    def append(self, target: Expr, value: Any):
+        if not (isinstance(target, Expr) and "var" in target._ir):
+            raise TraceError("append target must be a list variable (from m.new_list())")
+        self._emit({"append": {"to": target._ir["var"], "value": _coerce(value)}})
+
     def returns(self, expr):
         self._emit({"return": _coerce(expr)})
+
+    def when(self, cond):
+        """`with m.when(cond): ...` traces the body under a conditional (executed only when cond holds)."""
+        return _When(self, cond)
 
 
 class _Foreach:
@@ -309,6 +362,22 @@ class _Foreach:
             if self.index:
                 loop["index"] = self.index
             self.m._emit({"foreach": loop})
+        return False
+
+
+class _When:
+    def __init__(self, m: Mutation, cond):
+        self.m, self.cond = m, cond
+
+    def __enter__(self):
+        self.body: list[dict] = []
+        self.m._stack.append(self.body)
+        return None
+
+    def __exit__(self, exc_type, exc, tb):
+        self.m._stack.pop()
+        if exc_type is None:
+            self.m._emit({"when": {"cond": _coerce(self.cond), "body": self.body}})
         return False
 
 

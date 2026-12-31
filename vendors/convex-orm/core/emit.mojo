@@ -11,6 +11,16 @@ def js(o: PythonObject) raises -> String:
 
 
 def emit_expr(o: PythonObject) raises -> String:
+    if "obj" in o:
+        var out = String("{")
+        for k in o["obj"]:
+            out += js(k) + ": " + emit_expr(o["obj"][k]) + ", "
+        return out + "}"
+    if "list" in o:
+        var out2 = String("[")
+        for x in o["list"]:
+            out2 += emit_expr(x) + ", "
+        return out2 + "]"
     if "lit" in o:
         return js(o["lit"])
     if "absent" in o:
@@ -31,6 +41,10 @@ def emit_expr(o: PythonObject) raises -> String:
             return "rt.now()"
         if name == "first_field":
             return "((v_" + String(a[0]["var"]) + " as any)[0]?.[" + js(a[1]["lit"]) + "])"
+        if name == "last_field":
+            return "((v_" + String(a[0]["var"]) + " as any)[(v_" + String(a[0]["var"]) + " as any).length - 1]?.[" + js(a[1]["lit"]) + "])"
+        if name == "list_len":
+            return "((v_" + String(a[0]["var"]) + " as any).length)"
         if name == "has_more":
             return "(v_" + String(a[0]["var"]) + " as any).__more"
         var x = emit_expr(a[0])
@@ -86,6 +100,8 @@ def emit_expr(o: PythonObject) raises -> String:
             sym = "*"
         elif name == "div":
             sym = "/"
+        elif name == "mod":
+            sym = "%"
         else:
             raise Error("emit: unknown op " + name)
         return "(rt.num(" + x + ") " + sym + " rt.num(" + y + "))"
@@ -125,7 +141,14 @@ def emit_stmts(stmts: PythonObject, schema: PythonObject, pad: String) raises ->
             if "hi" in b:
                 chain += (".lte(" if ("hi_incl" in b and Bool(b["hi_incl"])) else ".lt(") + js(fields[n]) + ", " + emit_expr(b["hi"]) + ")"
             var order = ".order(\"desc\")" if ("desc" in b and Bool(b["desc"])) else ""
-            out += pad + "const v_" + String(b["as"]) + " = rt.rows(await ctx.db.query(" + js(b["table"]) + ").withIndex(" + js(b["index"]) + ", (q: any) => " + chain + ")" + order + ".take(" + String(b["take"]) + " + 1), " + String(b["take"]) + ");\n"
+            var q = "ctx.db.query(" + js(b["table"]) + ").withIndex(" + js(b["index"]) + ", (q: any) => " + chain + ")" + order + ".take(" + String(b["take"]) + " + 1)"
+            if "filter" in b:
+                # take scanned first (bounded), then filter in JS; has_more tracks the scan, as in eval (GH79)
+                out += pad + "const scan_" + String(b["as"]) + " = await " + q + ";\n"
+                out += pad + "const v_" + String(b["as"]) + " = rt.rows(scan_" + String(b["as"]) + ".filter((v_$row: any) => rt.bool(" + emit_expr(b["filter"]) + ")), " + String(b["take"]) + ");\n"
+                out += pad + "v_" + String(b["as"]) + ".__more = scan_" + String(b["as"]) + ".length > " + String(b["take"]) + ";\n"
+            else:
+                out += pad + "const v_" + String(b["as"]) + " = rt.rows(await " + q + ", " + String(b["take"]) + ");\n"
         elif "require" in s:
             var b = s["require"]
             out += pad + "if (!rt.bool(" + emit_expr(b["cond"]) + ")) throw new Error(\"require:\" + " + js(b["code"]) + ");\n"
@@ -180,6 +203,30 @@ def emit_stmts(stmts: PythonObject, schema: PythonObject, pad: String) raises ->
             out += pad + "  const v_" + idx + " = k;\n"
             out += emit_stmts(b["body"], schema, pad + "  ")
             out += pad + "}\n"
+        elif "fold" in s:
+            var b = s["fold"]
+            var src = "v_" + String(b["in"])
+            var row = String(b["as"])
+            out += pad + "const v_" + String(b["into"]) + ": any[] = [];\n"
+            out += pad + "{ const __m = new Map<string, any>();\n"
+            out += pad + "  for (let k = 0; k < " + src + ".length; k++) {\n"
+            out += pad + "    const v_" + row + " = " + src + "[k];\n"
+            out += pad + "    const __key = " + emit_expr(b["key"]) + ";\n"
+            out += pad + "    const __val = rt.num(" + emit_expr(b["value"]) + ");\n"
+            out += pad + "    const __mk = JSON.stringify(__key);\n"
+            out += pad + "    const __cur = __m.get(__mk);\n"
+            out += pad + "    if (__cur) __cur.value += __val; else __m.set(__mk, { key: __key, value: __val });\n"
+            out += pad + "  }\n"
+            out += pad + "  v_" + String(b["into"]) + ".push(...[...__m.values()].sort((x: any, y: any) => rt.cmp(x.key, y.key)));\n"
+            out += pad + "}\n"
+        elif "append" in s:
+            var b = s["append"]
+            out += pad + "v_" + String(b["to"]) + ".push(" + emit_expr(b["value"]) + ");\n"
+        elif "when" in s:
+            var b = s["when"]
+            out += pad + "if (rt.bool(" + emit_expr(b["cond"]) + ")) {\n"
+            out += emit_stmts(b["body"], schema, pad + "  ")
+            out += pad + "}\n"
         elif "return" in s:
             out += pad + "return rt.ret(" + emit_expr(s["return"]) + ");\n"
         else:
@@ -193,6 +240,8 @@ def has_writes(stmts: PythonObject) raises -> Bool:
         if "insert" in s or "patch" in s or "delete" in s or "upsert" in s or "get_or_insert" in s:
             return True
         if "foreach" in s and has_writes(s["foreach"]["body"]):
+            return True
+        if "when" in s and has_writes(s["when"]["body"]):
             return True
     return False
 

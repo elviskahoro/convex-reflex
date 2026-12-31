@@ -14,13 +14,16 @@ _x = convexcore.expand(PROGRAMS, SCHEMA)
 PROGRAMS, SCHEMA = _x["programs"], _x["schema"]
 # Programs with no writes are emitted as Convex queries (effect analysis in core/emit.mojo); the harness mirrors that rule.
 def _writes(stmts):
-    return any(k in s for s in stmts for k in ("insert", "patch", "delete", "upsert", "get_or_insert")) or any("foreach" in s and _writes(s["foreach"]["body"]) for s in stmts)
+    return any(k in s for s in stmts for k in ("insert", "patch", "delete", "upsert", "get_or_insert")) or any(
+        ("foreach" in s and _writes(s["foreach"]["body"])) or ("when" in s and _writes(s["when"]["body"])) for s in stmts)
 READ_ONLY = {n for n, p in PROGRAMS.items() if not _writes(p["body"])}
 
 c = ConvexClient(os.environ["CONVEX_URL"])
 TABLES = list(SCHEMA["tables"])
 
 def norm(x):
+    if isinstance(x, dict) and "hasMore" in x and "last" in x:
+        x = {**x, "last": "<cursor>"}   # _creationTime cursor: opaque, differs by construction (counter vs epoch ms)
     if isinstance(x, dict): return {k: norm(v) for k, v in sorted(x.items())}
     if isinstance(x, (list, tuple)): return [norm(v) for v in x]
     if isinstance(x, (int, float)) and not isinstance(x, bool):
@@ -75,7 +78,9 @@ def agg_problems(state):
                     w = a["where"]["args"]; ok = row.get(w[0]["field"]["name"]) == w[1]["lit"]
                 contrib = row[a["field"]] if a["kind"] == "sum" else 1
                 want[g] = want.get(g, 0) + (contrib if ok else 0)
-            got = {r["key"]: r["n"] for r in state["agg_" + name]}
+            got = {}
+            for r in state["agg_" + name]:
+                got[r["key"]] = got.get(r["key"], 0) + r["n"]   # shards: several rows per key, sum them
             want = {k: v for k, v in want.items() if v != 0}; got = {k: v for k, v in got.items() if v != 0}   # a zero counter row is valid
             if want != got:
                 bad.append(f"{t}.{name}: recount {want} != maintained {got}")
@@ -86,8 +91,19 @@ def run_all(scenarios, label=""):
   for name, docs, calls in scenarios:
       m_res, m_state = mojo_side(docs, calls)
       x_res, x_state = convex_side(docs, calls)
-      problems = agg_problems(m_state) + agg_problems(x_state)
-      ok = norm(m_res) == norm(x_res) and norm(m_state) == norm(x_state) and not problems
+      # scenarios named "corrupt" intentionally break counters; their verify_* calls assert the drift instead
+      problems = [] if "corrupt" in name else agg_problems(m_state) + agg_problems(x_state)
+      def collapse(st):   # shard placement is unobservable: compare agg sums, not shard rows
+          out = {}
+          for t2, rows in st.items():
+              if rows and all("shard" in r for r in rows):
+                  sums = {}
+                  for r in rows: sums[r["key"]] = sums.get(r["key"], 0) + r["n"]
+                  out[t2] = [{"key": k, "n": v} for k, v in sorted(sums.items())]
+              else:
+                  out[t2] = rows
+          return out
+      ok = norm(m_res) == norm(x_res) and norm(collapse(m_state)) == norm(collapse(x_state)) and not problems
       if problems: print("   AGGREGATE INVARIANT BROKEN:", problems)
       print(("MATCH    " if ok else "MISMATCH ") + name)
       if not ok:

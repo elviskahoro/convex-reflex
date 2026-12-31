@@ -40,3 +40,4 @@ CONVEX_URL="$URL" python probe13.py || true
 CONVEX_URL="$URL" python probe14.py
 CONVEX_URL="$URL" python probe7.py
 CONVEX_URL="$URL" python probe8.py
+CONVEX_URL="$URL" python probe15.py
