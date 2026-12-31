@@ -49,7 +49,7 @@ Browser-direct subscriptions receive the **full query result on every change** �
 - **Paginate/cap every list query.** No unbounded reads: every list program ends in `.limit(PAGE)`. `PAGE` documents per subscription payload is the budget; raise it only with a reason.
 - **Project only needed fields.** Rows should carry only what the UI renders. The schema in `web/tasks_model.py` is the contract — don't add fields to a table that only some consumers need; `assets/convex_live.jsx` additionally strips row fields at the browser boundary as a guard.
 - **Index by owner/predicate; never scan.** A query filtered by anything must go through an index on that predicate (e.g. `by_completed`, and `by_owner` when per-user tables arrive). Unindexed full-table reads grow linearly and re-push ever-larger payloads.
-- **Exact totals come from maintained aggregates, not from counting list results** (`by_status` in `web/tasks_model.py`). Never derive a count client-side from a capped list.
+- **Exact totals come from maintained aggregates, not from counting list results** (`by_status` in `web/tasks_model.py`). Never derive a count client-side from a capped list. The aggregate is sharded (`shards=4`) against write contention; read totals via `status_counts` enumeration or `.get()`, check drift with `tasks_verify_counts()`, and repair with `tasks_rebuild_counts()` (a schema change to the aggregate shape makes old counter rows invisible until rebuilt).
 - The Python-subscribed `/server-live` page sends row-level deltas (144 B vs 3,910 B for one changed row in 30) — that's the ceiling for delta encoding, but it only applies to that page's Python path. On the browser-direct path, payload discipline above is the only lever.
 
 ## Layout

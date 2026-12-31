@@ -15,8 +15,20 @@ export const list_tasks = query({
 export const open_count = query({
   args: { },
   handler: async (ctx, { }: any) => {
-    const v_rows1 = rt.rows(await ctx.db.query("agg_by_status").withIndex("by_key", (q: any) => q.eq("key", false)).take(1 + 1), 1);
-    return rt.ret(((((v_rows1 as any)[0]?.["n"])) === undefined ? 0 : ((v_rows1 as any)[0]?.["n"])));
+    const v_rows1 = rt.rows(await ctx.db.query("agg_by_status").withIndex("by_key", (q: any) => q.eq("key", false)).take(4 + 1), 4);
+    const v_fold3: any[] = [];
+    { const __m = new Map<string, any>();
+      for (let k = 0; k < v_rows1.length; k++) {
+        const v_sh2 = v_rows1[k];
+        const __key = (v_sh2 as any)?.["key"];
+        const __val = rt.num((v_sh2 as any)?.["n"]);
+        const __mk = JSON.stringify(__key);
+        const __cur = __m.get(__mk);
+        if (__cur) __cur.value += __val; else __m.set(__mk, { key: __key, value: __val });
+      }
+      v_fold3.push(...[...__m.values()].sort((x: any, y: any) => rt.cmp(x.key, y.key)));
+    }
+    return rt.ret(((((v_fold3 as any)[0]?.["value"])) === undefined ? 0 : ((v_fold3 as any)[0]?.["value"])));
     return null;
   },
 });
@@ -24,8 +36,152 @@ export const open_count = query({
 export const done_count = query({
   args: { },
   handler: async (ctx, { }: any) => {
-    const v_rows1 = rt.rows(await ctx.db.query("agg_by_status").withIndex("by_key", (q: any) => q.eq("key", true)).take(1 + 1), 1);
-    return rt.ret(((((v_rows1 as any)[0]?.["n"])) === undefined ? 0 : ((v_rows1 as any)[0]?.["n"])));
+    const v_rows1 = rt.rows(await ctx.db.query("agg_by_status").withIndex("by_key", (q: any) => q.eq("key", true)).take(4 + 1), 4);
+    const v_fold3: any[] = [];
+    { const __m = new Map<string, any>();
+      for (let k = 0; k < v_rows1.length; k++) {
+        const v_sh2 = v_rows1[k];
+        const __key = (v_sh2 as any)?.["key"];
+        const __val = rt.num((v_sh2 as any)?.["n"]);
+        const __mk = JSON.stringify(__key);
+        const __cur = __m.get(__mk);
+        if (__cur) __cur.value += __val; else __m.set(__mk, { key: __key, value: __val });
+      }
+      v_fold3.push(...[...__m.values()].sort((x: any, y: any) => rt.cmp(x.key, y.key)));
+    }
+    return rt.ret(((((v_fold3 as any)[0]?.["value"])) === undefined ? 0 : ((v_fold3 as any)[0]?.["value"])));
+    return null;
+  },
+});
+
+export const status_counts = query({
+  args: { },
+  handler: async (ctx, { }: any) => {
+    const v_rows1 = rt.rows(await ctx.db.query("agg_by_status").withIndex("by_key", (q: any) => q).take(2 + 1), 2);
+    const v_fold3: any[] = [];
+    { const __m = new Map<string, any>();
+      for (let k = 0; k < v_rows1.length; k++) {
+        const v_agg2 = v_rows1[k];
+        const __key = (v_agg2 as any)?.["key"];
+        const __val = rt.num((v_agg2 as any)?.["n"]);
+        const __mk = JSON.stringify(__key);
+        const __cur = __m.get(__mk);
+        if (__cur) __cur.value += __val; else __m.set(__mk, { key: __key, value: __val });
+      }
+      v_fold3.push(...[...__m.values()].sort((x: any, y: any) => rt.cmp(x.key, y.key)));
+    }
+    return rt.ret(v_fold3);
+    return null;
+  },
+});
+
+export const verify_status = query({
+  args: { cursor: v.optional(v.number()), },
+  handler: async (ctx, { cursor: a_cursor, }: any) => {
+    const v_rows1 = rt.rows(await ctx.db.query("tasks").withIndex("by_creation_time", (q: any) => q.gt("_creationTime", a_cursor)).take(100 + 1), 100);
+    const v_fold3: any[] = [];
+    { const __m = new Map<string, any>();
+      for (let k = 0; k < v_rows1.length; k++) {
+        const v_src2 = v_rows1[k];
+        const __key = (v_src2 as any)?.["is_completed"];
+        const __val = rt.num(1);
+        const __mk = JSON.stringify(__key);
+        const __cur = __m.get(__mk);
+        if (__cur) __cur.value += __val; else __m.set(__mk, { key: __key, value: __val });
+      }
+      v_fold3.push(...[...__m.values()].sort((x: any, y: any) => rt.cmp(x.key, y.key)));
+    }
+    const v_lst4 = [];
+    for (let k = 0; k < v_fold3.length; k++) {
+      const v_grp5 = v_fold3[k];
+      const v_k = k;
+      const v_rows6 = rt.rows(await ctx.db.query("agg_by_status").withIndex("by_key", (q: any) => q.eq("key", (v_grp5 as any)?.["key"])).take(4 + 1), 4);
+      const v_fold8: any[] = [];
+      { const __m = new Map<string, any>();
+        for (let k = 0; k < v_rows6.length; k++) {
+          const v_sh7 = v_rows6[k];
+          const __key = (v_sh7 as any)?.["key"];
+          const __val = rt.num((v_sh7 as any)?.["n"]);
+          const __mk = JSON.stringify(__key);
+          const __cur = __m.get(__mk);
+          if (__cur) __cur.value += __val; else __m.set(__mk, { key: __key, value: __val });
+        }
+        v_fold8.push(...[...__m.values()].sort((x: any, y: any) => rt.cmp(x.key, y.key)));
+      }
+      if (rt.bool((rt.cmp(((((v_fold8 as any)[0]?.["value"])) === undefined ? 0 : ((v_fold8 as any)[0]?.["value"])), (v_grp5 as any)?.["value"]) !== 0))) {
+        v_lst4.push({"key": (v_grp5 as any)?.["key"], "maintained": ((((v_fold8 as any)[0]?.["value"])) === undefined ? 0 : ((v_fold8 as any)[0]?.["value"])), "recount": (v_grp5 as any)?.["value"], });
+      }
+    }
+    return rt.ret(v_lst4);
+    return null;
+  },
+});
+
+export const rebuild_status_reset = mutation({
+  args: { cursor: v.optional(v.number()), },
+  handler: async (ctx, { cursor: a_cursor, }: any) => {
+    const identity_ = await ctx.auth.getUserIdentity();
+    if (identity_ === null) throw new Error("unauthenticated");
+    const a__viewer = identity_.subject;
+    const v_rows1 = rt.rows(await ctx.db.query("agg_by_status").withIndex("by_creation_time", (q: any) => q.gt("_creationTime", a_cursor)).take(100 + 1), 100);
+    for (let k = 0; k < v_rows1.length; k++) {
+      const v_agg2 = v_rows1[k];
+      const v_k = k;
+      await ctx.db.delete(rt.doc(v_agg2)._id);
+    }
+    return rt.ret({"hasMore": (v_rows1 as any).__more, "last": ((v_rows1 as any)[(v_rows1 as any).length - 1]?.["_creationTime"]), });
+    return null;
+  },
+});
+
+export const rebuild_status_apply = mutation({
+  args: { cursor: v.optional(v.number()), },
+  handler: async (ctx, { cursor: a_cursor, }: any) => {
+    const identity_ = await ctx.auth.getUserIdentity();
+    if (identity_ === null) throw new Error("unauthenticated");
+    const a__viewer = identity_.subject;
+    const v_rows1 = rt.rows(await ctx.db.query("tasks").withIndex("by_creation_time", (q: any) => q.gt("_creationTime", a_cursor)).take(100 + 1), 100);
+    const v_fold3: any[] = [];
+    { const __m = new Map<string, any>();
+      for (let k = 0; k < v_rows1.length; k++) {
+        const v_src2 = v_rows1[k];
+        const __key = (v_src2 as any)?.["is_completed"];
+        const __val = rt.num(1);
+        const __mk = JSON.stringify(__key);
+        const __cur = __m.get(__mk);
+        if (__cur) __cur.value += __val; else __m.set(__mk, { key: __key, value: __val });
+      }
+      v_fold3.push(...[...__m.values()].sort((x: any, y: any) => rt.cmp(x.key, y.key)));
+    }
+    for (let k = 0; k < v_fold3.length; k++) {
+      const v_grp4 = v_fold3[k];
+      const v_k = k;
+      let v_d5: any = (await ctx.db.query("agg_by_status").withIndex("by_key", (q: any) => q.eq("key", (v_grp4 as any)?.["key"]).eq("shard", 0)).first()) ?? undefined;
+      if (v_d5 === undefined) {
+        const id_d5 = await ctx.db.insert("agg_by_status" as any, {"key": (v_grp4 as any)?.["key"], "n": 0, "shard": 0, } as any);
+        v_d5 = await ctx.db.get(id_d5);
+      }
+      await ctx.db.patch(rt.doc(v_d5)._id, {"key": (v_grp4 as any)?.["key"], "n": (rt.num((v_d5 as any)?.["n"]) + rt.num((v_grp4 as any)?.["value"])), "shard": 0, } as any);
+      let v_d6: any = (await ctx.db.query("agg_by_status").withIndex("by_key", (q: any) => q.eq("key", (v_grp4 as any)?.["key"]).eq("shard", 1)).first()) ?? undefined;
+      if (v_d6 === undefined) {
+        const id_d6 = await ctx.db.insert("agg_by_status" as any, {"key": (v_grp4 as any)?.["key"], "n": 0, "shard": 1, } as any);
+        v_d6 = await ctx.db.get(id_d6);
+      }
+      await ctx.db.patch(rt.doc(v_d6)._id, {"key": (v_grp4 as any)?.["key"], "n": (rt.num((v_d6 as any)?.["n"]) + rt.num(0)), "shard": 1, } as any);
+      let v_d7: any = (await ctx.db.query("agg_by_status").withIndex("by_key", (q: any) => q.eq("key", (v_grp4 as any)?.["key"]).eq("shard", 2)).first()) ?? undefined;
+      if (v_d7 === undefined) {
+        const id_d7 = await ctx.db.insert("agg_by_status" as any, {"key": (v_grp4 as any)?.["key"], "n": 0, "shard": 2, } as any);
+        v_d7 = await ctx.db.get(id_d7);
+      }
+      await ctx.db.patch(rt.doc(v_d7)._id, {"key": (v_grp4 as any)?.["key"], "n": (rt.num((v_d7 as any)?.["n"]) + rt.num(0)), "shard": 2, } as any);
+      let v_d8: any = (await ctx.db.query("agg_by_status").withIndex("by_key", (q: any) => q.eq("key", (v_grp4 as any)?.["key"]).eq("shard", 3)).first()) ?? undefined;
+      if (v_d8 === undefined) {
+        const id_d8 = await ctx.db.insert("agg_by_status" as any, {"key": (v_grp4 as any)?.["key"], "n": 0, "shard": 3, } as any);
+        v_d8 = await ctx.db.get(id_d8);
+      }
+      await ctx.db.patch(rt.doc(v_d8)._id, {"key": (v_grp4 as any)?.["key"], "n": (rt.num((v_d8 as any)?.["n"]) + rt.num(0)), "shard": 3, } as any);
+    }
+    return rt.ret({"hasMore": (v_rows1 as any).__more, "last": ((v_rows1 as any)[(v_rows1 as any).length - 1]?.["_creationTime"]), "groups": ((v_fold3 as any).length), });
     return null;
   },
 });
@@ -41,9 +197,9 @@ export const add_task = mutation({
     const v_d1 = (await ctx.db.get(id_d1)) ?? undefined;
     const v_agg1_g = false;
     const v_agg1_p = 1;
-    let v_agg1_r: any = (await ctx.db.query("agg_by_status").withIndex("by_key", (q: any) => q.eq("key", v_agg1_g)).first()) ?? undefined;
+    let v_agg1_r: any = (await ctx.db.query("agg_by_status").withIndex("by_key", (q: any) => q.eq("key", v_agg1_g).eq("shard", (rt.num(rt.now()) % rt.num(4)))).first()) ?? undefined;
     if (v_agg1_r === undefined) {
-      const id_agg1_r = await ctx.db.insert("agg_by_status" as any, {"key": v_agg1_g, "n": 0, } as any);
+      const id_agg1_r = await ctx.db.insert("agg_by_status" as any, {"key": v_agg1_g, "n": 0, "shard": (rt.num(rt.now()) % rt.num(4)), } as any);
       v_agg1_r = await ctx.db.get(id_agg1_r);
     }
     await ctx.db.patch(rt.doc(v_agg1_r)._id, {"n": (rt.num((v_agg1_r as any)?.["n"]) + rt.num(v_agg1_p)), } as any);
@@ -62,17 +218,17 @@ export const toggle_task = mutation({
     const v_agg1_cur = (await ctx.db.get(rt.doc(v_d1)._id as any)) ?? undefined;
     const v_agg1_og = (v_agg1_cur as any)?.["is_completed"];
     const v_agg1_op = 1;
-    let v_agg1o_r: any = (await ctx.db.query("agg_by_status").withIndex("by_key", (q: any) => q.eq("key", v_agg1_og)).first()) ?? undefined;
+    let v_agg1o_r: any = (await ctx.db.query("agg_by_status").withIndex("by_key", (q: any) => q.eq("key", v_agg1_og).eq("shard", (rt.num(rt.now()) % rt.num(4)))).first()) ?? undefined;
     if (v_agg1o_r === undefined) {
-      const id_agg1o_r = await ctx.db.insert("agg_by_status" as any, {"key": v_agg1_og, "n": 0, } as any);
+      const id_agg1o_r = await ctx.db.insert("agg_by_status" as any, {"key": v_agg1_og, "n": 0, "shard": (rt.num(rt.now()) % rt.num(4)), } as any);
       v_agg1o_r = await ctx.db.get(id_agg1o_r);
     }
     await ctx.db.patch(rt.doc(v_agg1o_r)._id, {"n": (rt.num((v_agg1o_r as any)?.["n"]) + rt.num((rt.num(0) - rt.num(v_agg1_op)))), } as any);
     const v_agg1_ng = (!rt.bool((v_d1 as any)?.["is_completed"]));
     const v_agg1_np = 1;
-    let v_agg1n_r: any = (await ctx.db.query("agg_by_status").withIndex("by_key", (q: any) => q.eq("key", v_agg1_ng)).first()) ?? undefined;
+    let v_agg1n_r: any = (await ctx.db.query("agg_by_status").withIndex("by_key", (q: any) => q.eq("key", v_agg1_ng).eq("shard", (rt.num(rt.now()) % rt.num(4)))).first()) ?? undefined;
     if (v_agg1n_r === undefined) {
-      const id_agg1n_r = await ctx.db.insert("agg_by_status" as any, {"key": v_agg1_ng, "n": 0, } as any);
+      const id_agg1n_r = await ctx.db.insert("agg_by_status" as any, {"key": v_agg1_ng, "n": 0, "shard": (rt.num(rt.now()) % rt.num(4)), } as any);
       v_agg1n_r = await ctx.db.get(id_agg1n_r);
     }
     await ctx.db.patch(rt.doc(v_agg1n_r)._id, {"n": (rt.num((v_agg1n_r as any)?.["n"]) + rt.num(v_agg1_np)), } as any);
@@ -92,9 +248,9 @@ export const remove_task = mutation({
     const v_agg1_cur = (await ctx.db.get(rt.doc(v_d1)._id as any)) ?? undefined;
     const v_agg1_og = (v_agg1_cur as any)?.["is_completed"];
     const v_agg1_op = 1;
-    let v_agg1o_r: any = (await ctx.db.query("agg_by_status").withIndex("by_key", (q: any) => q.eq("key", v_agg1_og)).first()) ?? undefined;
+    let v_agg1o_r: any = (await ctx.db.query("agg_by_status").withIndex("by_key", (q: any) => q.eq("key", v_agg1_og).eq("shard", (rt.num(rt.now()) % rt.num(4)))).first()) ?? undefined;
     if (v_agg1o_r === undefined) {
-      const id_agg1o_r = await ctx.db.insert("agg_by_status" as any, {"key": v_agg1_og, "n": 0, } as any);
+      const id_agg1o_r = await ctx.db.insert("agg_by_status" as any, {"key": v_agg1_og, "n": 0, "shard": (rt.num(rt.now()) % rt.num(4)), } as any);
       v_agg1o_r = await ctx.db.get(id_agg1o_r);
     }
     await ctx.db.patch(rt.doc(v_agg1o_r)._id, {"n": (rt.num((v_agg1o_r as any)?.["n"]) + rt.num((rt.num(0) - rt.num(v_agg1_op)))), } as any);
@@ -116,9 +272,9 @@ export const clear_completed = mutation({
       const v_agg1_cur = (await ctx.db.get(rt.doc(v_r2)._id as any)) ?? undefined;
       const v_agg1_og = (v_agg1_cur as any)?.["is_completed"];
       const v_agg1_op = 1;
-      let v_agg1o_r: any = (await ctx.db.query("agg_by_status").withIndex("by_key", (q: any) => q.eq("key", v_agg1_og)).first()) ?? undefined;
+      let v_agg1o_r: any = (await ctx.db.query("agg_by_status").withIndex("by_key", (q: any) => q.eq("key", v_agg1_og).eq("shard", (rt.num(rt.now()) % rt.num(4)))).first()) ?? undefined;
       if (v_agg1o_r === undefined) {
-        const id_agg1o_r = await ctx.db.insert("agg_by_status" as any, {"key": v_agg1_og, "n": 0, } as any);
+        const id_agg1o_r = await ctx.db.insert("agg_by_status" as any, {"key": v_agg1_og, "n": 0, "shard": (rt.num(rt.now()) % rt.num(4)), } as any);
         v_agg1o_r = await ctx.db.get(id_agg1o_r);
       }
       await ctx.db.patch(rt.doc(v_agg1o_r)._id, {"n": (rt.num((v_agg1o_r as any)?.["n"]) + rt.num((rt.num(0) - rt.num(v_agg1_op)))), } as any);

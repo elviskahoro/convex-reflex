@@ -9,11 +9,11 @@
 - **Convex deployment:** https://confident-hippopotamus-920.convex.cloud
 - **Components:** none
 - **Partner stack:** convex, workos, sentry
-- **Convex features:** schema, indexes, queries, mutations, internal queries, internal mutations, realtime subscriptions (browser-direct), maintained aggregates (count), argument validators, WorkOS JWT auth config (`ctx.auth`)
+- **Convex features:** schema, indexes, queries, mutations, internal queries, internal mutations, realtime subscriptions (browser-direct), maintained aggregates (count, sharded), argument validators, WorkOS JWT auth config (`ctx.auth`)
 - **Auth:** WorkOS
 - **AI models:** none
 - **Started:** 2026-12-14T00:00:00Z
-- **Last updated:** 2026-12-21T12:30:00Z
+- **Last updated:** 2026-12-31T18:32:41Z
 
 ## Partner evidence
 
@@ -148,3 +148,6 @@ Rust IR engine scaffold (`native/engine/`): value model implementing Convex valu
 
 ### 2026-12-21 (secrets documented)
 AGENTS.md now documents where credentials live: most tokens are already injected into the agent environment (`RAILWAY_API_KEY`, `GH_TOKEN`, RWX tokens, Infisical machine token/project id), and the rest are in Infisical — `/convex-reflex-bridge` (Convex deploy key/URLs, WorkOS API key + client id) and `/convex-reflex` (Sentry). Caveat recorded from the redeploy: `RAILWAY_API_KEY` works against Railway's GraphQL API but the `railway` CLI rejects it and needs an interactive login, and the `web` service has no GitHub repo source, so API redeploys reuse the previous image — a real rebuild needs `railway up` (with the convex-py/convex-rs submodules initialized) and verification that the live bundle changed.
+
+### 2026-12-31 (new convex-orm APIs adopted)
+Vendored convex-orm synced to GH73-77/GH79-80 (`d78b07c`), then the app adopted them: `by_status` is now `shards=4` (GH75, schema gains optional `shard` + `[key, shard]` index; old unsharded counter rows are invisible to the new index, so a deploy needs one `tasks_rebuild_counts()` pass), totals read via the `status_counts` enumeration in one query (GH76), new `verify_status` drift check (GH73) and `rebuild_status_reset`/`apply` programs driven by `Database.rebuild_all` (GH74), and `watch_counts` now owns its subscriptions through `LiveQuery` (GH77). Generated TS regenerated (`scripts/codegen.sh --check` passes); offline suite 25 passed incl. new `tests/test_counts_live.py`. Not yet redeployed to the live Convex deployment/Railway.

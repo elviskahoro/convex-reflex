@@ -9,5 +9,6 @@ export default defineSchema({
   agg_by_status: defineTable({
     key: v.boolean(),
     n: v.number(),
-  }).index("by_key", ["key"]),
+    shard: v.optional(v.number()),
+  }).index("by_key", ["key", "shard"]),
 });

@@ -16,16 +16,21 @@ from typing import Any, AsyncIterator
 
 from dotenv import load_dotenv
 
+from convex_orm.live import UNSET, LiveQuery
 from convex_orm.runtime import Database
 
 from web.tasks_model import (
     add_task,
     clear_completed,
-    done_count,
     list_tasks,
     open_count,
+    done_count,
+    rebuild_status_apply,
+    rebuild_status_reset,
     remove_task,
+    status_counts,
     toggle_task,
+    verify_status,
 )
 
 # Anchor to the repo root so `reflex run` works from any cwd.
@@ -84,35 +89,57 @@ def watch_tasks() -> AsyncIterator[dict[str, Any]]:
     return database().watch(list_tasks)
 
 
-async def tasks_counts() -> tuple[int, int]:
-    """(open, done) from the maintained aggregate, exact regardless of list size (two calls, pipelined)."""
-    db = database()
-    remaining, completed = await asyncio.gather(db.query(open_count), db.query(done_count))
-    return int(remaining), int(completed)
+def _counts_from_entries(entries: list[dict[str, Any]]) -> tuple[int, int]:
+    """(open, done) from a `status_counts` enumeration (GH76): `[{key, value}]`
+    sorted by key, groups without a counter row absent (read as 0)."""
+    counts = {bool(entry["key"]): int(entry["value"]) for entry in entries}
+    return counts.get(False, 0), counts.get(True, 0)
 
 
-async def watch_counts() -> AsyncIterator[tuple[int, int]]:
-    """Live (open, done): merges the two aggregate subscriptions, yielding on every distinct pair."""
-    latest: list[int | None] = [None, None]
-    wake: asyncio.Queue[None] = asyncio.Queue(maxsize=1)
+async def tasks_counts(db: Any = None) -> tuple[int, int]:
+    """(open, done) from the maintained (sharded) aggregate in one enumeration
+    query, exact regardless of list size."""
+    return _counts_from_entries(await (db or database()).query(status_counts))
 
-    async def pump(i: int, program: Any) -> None:
-        async for value in database().watch(program):
-            latest[i] = int(value)
-            if wake.empty():
-                wake.put_nowait(None)
 
-    tasks = [asyncio.create_task(pump(0, open_count)), asyncio.create_task(pump(1, done_count))]
-    last = None
+async def tasks_verify_counts(db: Any = None) -> list[dict[str, Any]]:
+    """Drift in the first bounded batch: maintained counters vs a fresh recount
+    (GH73). Empty means that batch agrees; a non-empty list means run
+    `tasks_rebuild_counts`."""
+    return await (db or database()).query(verify_status, cursor=None)
+
+
+async def tasks_rebuild_counts(db: Any = None) -> dict[str, int]:
+    """Full bounded-batch counter rebuild (GH74): reset all counter rows, then
+    recount every task into fresh (shard-0) counters, one transaction per batch.
+    Required once when deploying the sharded aggregate over unsharded rows."""
+    return await (db or database()).rebuild_all(rebuild_status_reset, rebuild_status_apply)
+
+
+async def watch_counts(db: Any = None) -> AsyncIterator[tuple[int, int]]:
+    """Live (open, done): merges the two aggregate subscriptions, yielding on every
+    distinct pair. Subscriptions are owned by `LiveQuery`s (GH77), so leaving the
+    loop closes both channels; `Database.watch` still shares/tears down the
+    underlying Convex subscriptions by refcount."""
+    db = db or database()
+    queries = [LiveQuery(db, open_count), LiveQuery(db, done_count)]
+    for q in queries:
+        await q.start()
+    last_pair: tuple[int, int] | None = None
+    seen: list[Any] = [UNSET, UNSET]
     try:
         while True:
-            await wake.get()
-            if None in latest:
+            await asyncio.sleep(0.01)  # LiveQuery exposes latest value, not a change event
+            values = [q.value for q in queries]
+            if values == seen:
                 continue
-            pair = (latest[0], latest[1])
-            if pair != last:
-                last = pair
-                yield pair  # type: ignore[misc]
+            seen = values
+            if UNSET in values:
+                continue
+            pair = (int(values[0]), int(values[1]))
+            if pair != last_pair:
+                last_pair = pair
+                yield pair
     finally:
-        for t in tasks:
-            t.cancel()
+        for q in queries:
+            await q.aclose()

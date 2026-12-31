@@ -8,7 +8,8 @@ import importlib
 import sys
 
 from web.services import (
-    tasks_add, tasks_clear_completed, tasks_counts, tasks_list, watch_tasks,
+    tasks_add, tasks_clear_completed, tasks_counts, tasks_list, tasks_rebuild_counts,
+    tasks_verify_counts, watch_tasks,
 )
 
 bad = []
@@ -38,6 +39,8 @@ async def main():
     check(await tasks_counts() == (0, 0), "counts are readable anonymously")
     check(await rejected(tasks_add("x")), "anonymous add is rejected")
     check(await rejected(tasks_clear_completed()), "anonymous clear_completed is rejected")
+    check(await tasks_verify_counts() == [], "verify reports no drift on a fresh backend (GH73)")
+    check(await rejected(tasks_rebuild_counts()), "anonymous rebuild is rejected (GH74)")
     check(await texts() == [], "rejected mutations wrote nothing")
     async for result in watch_tasks():
         check(result["rows"] == [], "live watcher delivers the (empty) list anonymously")
