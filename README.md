@@ -1,8 +1,18 @@
 # convex-reflex
 
-Demo/MVP of [Reflex](https://reflex.dev) using [Convex](https://convex.dev) as the **primary backend**. Based on [reflex-starter-template](https://github.com/elviskahoro/reflex-starter-template).
+A full-stack app written **entirely in Python** — UI, backend logic, and database schema — running on [Convex](https://convex.dev) as its backend. Built with [Reflex](https://reflex.dev) (based on [reflex-starter-template](https://github.com/elviskahoro/reflex-starter-template)).
 
-The rule this repo demonstrates: **Reflex state events never own data — they call Convex.** All persistence, queries, and reactivity live in Convex functions (`convex/tasks.ts`); Reflex is the UI layer plus a thin Python service gateway (`web/services/convex_backend.py`).
+## The idea: Python all the way down
+
+Write a Reflex app the natural Python way: components and event handlers in Python, no JavaScript framework of your own. Normally the backend then forces a language switch — a second codebase in TypeScript just to define your Convex schema, queries, and mutations.
+
+This repo removes that switch, using [**convex-orm**](https://github.com/elviskahoro/convex-orm), a Python-to-Convex compiler library:
+
+- You declare your tables, indexes, and maintained aggregates, and write your query/mutation programs, **in Python** (`web/tasks_model.py` here).
+- convex-orm traces those Python programs into an intermediate representation and **generates the Convex TypeScript** (`convex/schema.ts`, `convex/generated.ts`) — the generated files are committed and deployed to Convex Cloud with `npx convex deploy`, exactly like hand-written functions.
+- At runtime, Python code calls those generated functions through convex-orm's `Database` (`query` / `mutate` / `watch`), so Reflex event handlers and Convex functions are two views of one Python program.
+
+There is **no hand-written Convex TypeScript for this app's data logic** — edit the Python model, regenerate, redeploy. The rule the repo demonstrates: **Reflex state events never own data — they call Convex.** Persistence, queries, and reactivity live in Convex; Reflex is the UI layer plus a thin Python service gateway (`web/services/convex_backend.py`).
 
 ## WorkOS sign-in
 
@@ -23,11 +33,11 @@ web/services/convex_backend.py     ← the ONLY place that talks to data
               │  convex-orm Database: mutate / query / watch   (web/convex_orm, vendored)
               ▼
 Convex deployment
-   convex/generated.ts  GENERATED from web/tasks_model.py (a query + four mutations)
+   convex/generated.ts  GENERATED from web/tasks_model.py (one Convex function per program)
    convex/schema.ts     GENERATED from web/tasks_model.py
 ```
 
-There is **no hand-written Convex TypeScript** for the app's data logic. `web/tasks_model.py` declares the `tasks` table and its programs (`list_tasks`, `open_count`/`done_count`/`status_counts`, `add_task`, `toggle_task`, `remove_task`, `clear_completed`, plus the aggregate-maintenance pair `verify_status` and `rebuild_status_reset`/`rebuild_status_apply`) in Python; the `by_status` counter aggregate is sharded (`shards=4`), so deploying a schema change to it over existing data requires one `tasks_rebuild_counts()` pass (see `web/services/convex_backend.py`); they are traced to an IR and compiled to Convex functions in `convex/generated.ts` (read-only programs become queries, the rest mutations, each atomic in one Convex transaction). Generated files are committed; regenerate with `scripts/codegen.sh` (needs Mojo nightly, e.g. in an RWX sandbox). See `../convex-orm/` for how that works and `../convex-orm/API.md` (the public API is still a draft).
+There is **no hand-written Convex TypeScript** for the app's data logic. `web/tasks_model.py` declares the `tasks` table and its programs (`list_tasks`, `open_count`/`done_count`/`status_counts`, `add_task`, `toggle_task`, `remove_task`, `clear_completed`, plus the aggregate-maintenance pair `verify_status` and `rebuild_status_reset`/`rebuild_status_apply`) in Python; the `by_status` counter aggregate is sharded (`shards=4`), so deploying a schema change to it over existing data requires one `tasks_rebuild_counts()` pass (see `web/services/convex_backend.py`); they are traced to an IR and compiled to Convex functions in `convex/generated.ts` (read-only programs become queries, the rest mutations, each atomic in one Convex transaction). Generated files are committed; regenerate with `scripts/codegen.sh` (needs Mojo nightly, e.g. in an RWX sandbox). See the public [convex-orm repo](https://github.com/elviskahoro/convex-orm) for how the compiler works (vendored here at `vendors/convex-orm`); its API is still a draft.
 
 Three integration patterns shown:
 
@@ -35,7 +45,7 @@ Three integration patterns shown:
 2. **Mutation** — every button/checkbox event runs a program (`add_task`, `toggle_task`, `remove_task`, `clear_completed`).
 3. **Subscription** — a Reflex background task (`watch_tasks`) consumes `Database.watch(list_tasks)` through a process-wide broker, so changes made from the Convex dashboard, another tab, or the CLI push into the UI instantly (badge turns green). Duplicate pushes are dropped.
 
-Each program is its own Convex function (`generated:<name>`), so only these five operations are callable, not arbitrary reads and writes. Arguments are validated by Convex from the Python annotations (`def add_task(m, text: str)` becomes `v.string()`), so a wrongly typed call is rejected server-side. The functions are still public like any Convex function; per-user auth is not wired up.
+Each program is its own Convex function (`generated:<name>`), so only the modeled operations are callable, not arbitrary reads and writes. Arguments are validated by Convex from the Python annotations (`def add_task(text: str)` becomes `v.string()`), so a wrongly typed call is rejected server-side. Mutations carry `auth=True`: they require a signed-in identity (WorkOS session above), verified server-side in the generated function.
 
 ### Live queries on a multi-user server (the conventions that matter)
 

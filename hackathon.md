@@ -2,8 +2,8 @@
 
 - **Project:** Convex Reflex Bridge
 - **Event:** Build Break
-- **What it does:** A Reflex app that uses Convex as its backend, with the Convex functions generated from Python models (convex-orm), live queries, and WorkOS AuthKit sign-in.
-- **Live app:** https://web-production-4937c8d8.up.railway.app
+- **What it does:** A full-stack app written entirely in Python — Reflex UI, backend logic, and database schema — running on Convex. The backend code is not hand-written TypeScript: models and query/mutation programs are declared in Python (`web/tasks_model.py`) and compiled by convex-orm (https://github.com/elviskahoro/convex-orm), a Python-to-Convex compiler, into the deployed Convex functions, with live queries, optimistic updates, and WorkOS AuthKit sign-in.
+- **Live app:** https://web-production-4937c8d8.up.railway.app (also on Modal: https://elviskahoro--convex-reflex-front-door.us-east.modal.run)
 - **Repo:** https://github.com/elviskahoro/convex-reflex
 - **Frontend:** Railway (Reflex, Docker + Caddy)
 - **Convex deployment:** https://confident-hippopotamus-920.convex.cloud
@@ -13,11 +13,11 @@
 - **Auth:** WorkOS
 - **AI models:** none
 - **Started:** 2026-12-14T00:00:00Z
-- **Last updated:** 2026-12-31T20:15:00Z
+- **Last updated:** 2026-12-31T20:12:08Z
 
 ## Partner evidence
 
-- **Convex:** tasks table and functions generated from a Python model (`web/tasks_model.py`, convex-orm) and deployed to Convex cloud (`convex/schema.ts`, `convex/generated.ts`); the browser subscribes to them directly and runs mutations directly (`assets/convex_live.jsx`, `web/components/convex_live.py`); exact totals come from a maintained count aggregate (sharded over 4 rows per group, with `verify` drift checks and bounded-batch `rebuild` repair programs; `web/services/convex_backend.py`, `tests/test_counts_live.py`); WorkOS JWT verification configured in `convex/auth.config.ts`
+- **Convex:** convex-orm — a Python-to-Convex compiler library (public: https://github.com/elviskahoro/convex-orm, vendored at `vendors/convex-orm`) — traces Python-declared tables, indexes, aggregates, and query/mutation programs into generated TypeScript deployed to Convex Cloud (`web/tasks_model.py` → `convex/schema.ts`, `convex/generated.ts`; no hand-written Convex TS for data logic); Python calls the generated functions via convex-orm's `Database` (`query`/`mutate`/`watch`, `web/services/convex_backend.py` → `vendors/convex-orm/python/convex_orm/runtime.py`); the browser also subscribes and mutates directly (`assets/convex_live.jsx`, `web/components/convex_live.py`); exact totals come from a maintained count aggregate (sharded over 4 rows per group, with `verify` drift checks and bounded-batch `rebuild` repair programs; `tests/test_counts_live.py`); WorkOS JWT verification configured in `convex/auth.config.ts`
 - **WorkOS:** week-one prototyping in the bristol-ventures monorepo (`research/workos/overlay/`, reports in `research/workos/`); AuthKit sign-in here: server routes, sealed-cookie verification in Python, account and signed-out pages (`web/components/auth/workos.py`, `web/pages/account/page.py`, `web/web.py`)
 
 ## Log
@@ -158,3 +158,6 @@ Deployed to the live Convex deployment (`confident-hippopotamus-920`, `npx conve
 ### 2026-12-31 (Modal deployment)
 Also deployed to Modal (`modal deploy modal_app.py`, https://elviskahoro--convex-reflex-front-door.us-east.modal.run): the proven server variant from bristol-ventures `main-projects/reflex/modal-reflex` (front door + `@app.server` + `@modal.sessioned` + Granian; helpers `server_entry.py`, `modal_state.py`, `frontend_files.py` copied in). Runtime env (`CONVEX_URL`, WorkOS keys, redirect URI) lives in the `convex-reflex` Modal secret; visitor state kept in a Modal Dict. Smoke-checked live: front door 307 → session server → HTTP 200 (`<title>Convex × Reflex</title>`). Railway remains the primary production host; Modal is a second live mirror on the same Convex deployment.
 Correction: the first Modal deploy landed in the wrong workspace (`marcella`, via the Infisical dev token); redeployed to `elviskahoro` and stopped every app on `marcella`. Canonical Modal URL: https://elviskahoro--convex-reflex-front-door.us-east.modal.run
+
+### 2026-12-31 (submission description rewrite)
+Reframed the README and this log around the Python-to-Reflex-to-Convex story for reviewers who don't know the stack: new "Python all the way down" section explains convex-orm (declare schema/programs in Python → generated Convex TS → deploy; Python `Database` calls them back), and stale claims fixed (no `convex/tasks.ts`, program count, WorkOS `auth=True` now wired). Modal URL added to the header's live-app line.
