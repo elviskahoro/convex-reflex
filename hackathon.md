@@ -13,7 +13,7 @@
 - **Auth:** WorkOS
 - **AI models:** none
 - **Started:** 2026-12-14T00:00:00Z
-- **Last updated:** 2026-12-31T19:58:14Z
+- **Last updated:** 2026-12-31T20:03:51Z
 
 ## Partner evidence
 
@@ -154,3 +154,6 @@ Vendored convex-orm synced to GH73-77/GH79-80 (`d78b07c`), then the app adopted 
 
 ### 2026-12-31 (live deploy + counter rebuild)
 Deployed to the live Convex deployment (`confident-hippopotamus-920`, `npx convex deploy`): schema gained `shard` + `[key, shard]` index; counters rebuilt in place via an admin-impersonated sync-protocol driver (plain `Database(admin_key=...)` and `convex run` both fail `auth=True` mutations with `unauthenticated`). Live checks caught two shape bugs, fixed in `f13f901`: `.all().limit(2)` bounds counter rows so sharding truncated the second group (counts `(1,0)` vs 2 tasks), and `verify_status` returns the emitter Rows wrapper. After fix + redeploy: counts `(1, 1)`, verify `[]`, list-sum matches. Railway redeployed too (`railway up`, deployment `e143d096` SUCCESS; live URL HTTP 200 smoke check). Browser-side Convex subscriptions target the same deployment, now serving the sharded schema/functions.
+
+### 2026-12-31 (Modal deployment)
+Also deployed to Modal (`modal deploy modal_app.py`, https://marcella--convex-reflex-front-door.us-east.modal.run): the proven server variant from bristol-ventures `main-projects/reflex/modal-reflex` (front door + `@app.server` + `@modal.sessioned` + Granian; helpers `server_entry.py`, `modal_state.py`, `frontend_files.py` copied in). Runtime env (`CONVEX_URL`, WorkOS keys, redirect URI) lives in the `convex-reflex` Modal secret; visitor state kept in a Modal Dict. Smoke-checked live: front door 307 → session server → HTTP 200 (`<title>Convex × Reflex</title>`). Railway remains the primary production host; Modal is a second live mirror on the same Convex deployment.
